@@ -10,6 +10,7 @@ import {
   custoParaCalculo,
   custosMudaram,
   custoTotalItemCompat,
+  divisaoDoPreco,
   escolhaInicialPreco,
   exclusividadeAntiga,
   faltaTempo,
@@ -19,6 +20,7 @@ import {
   itensDoCalculoRapido,
   materiaisParaCalculo,
   precoAbaixoDoMinimo,
+  precoComLucro,
   precoDaEscolha,
   SEM_CATEGORIA,
   validarProduto,
@@ -122,6 +124,128 @@ describe("calcularPrecoProduto — aula", () => {
         fatorExclusividade: 1,
       })
     );
+  });
+});
+
+describe("divisaoDoPreco", () => {
+  /* Exemplo do Juarez: meta 3000 + fixos 300 em 132 h (22 × 6) → R$ 25/h. */
+  const atelieExemplo: AtelieParaPreco = {
+    ...atelie,
+    meta_faturamento: 3000,
+    custos_fixos_mensais: 300,
+    dias_trabalhados: 22,
+    horas_por_dia: 6,
+  };
+  const r = calcularPrecoProduto(peca, itens, atelieExemplo);
+  const dividir = (preco: number) =>
+    divisaoDoPreco({
+      preco,
+      taxasVenda: 0.15,
+      resultado: r,
+      metaMensal: 3000,
+      custosFixosMensais: 300,
+    });
+
+  it("o exemplo dá custo 242 e os três preços da metodologia", () => {
+    expect(r.valorHora).toBe(25);
+    expect(r.custo.custoTotal).toBe(242);
+    expect(r.precos).toEqual({ minimo: 372.31, justo: 440, sugerido: 580.8 });
+  });
+
+  it("preço justo 440: salário, despesas, adicional, taxas e lucro de 30%", () => {
+    const d = dividir(r.precos.justo);
+    expect(d).toEqual({
+      materiais: 42,
+      embalagem: 5,
+      extras: 0,
+      salario: 136.36,
+      despesasFixas: 13.64,
+      adicionalComplexidade: 45,
+      taxas: 66,
+      lucro: 132,
+      lucroPercentual: 0.3,
+    });
+  });
+
+  it("salário + despesas fixas = valor do tempo (sem sobra de centavo)", () => {
+    const d = dividir(r.precos.justo);
+    expect(centavos(d.salario + d.despesasFixas)).toBe(r.custo.valorTempo);
+  });
+
+  it("as partes somam o preço", () => {
+    const d = dividir(r.precos.sugerido);
+    const soma =
+      d.materiais + d.embalagem + d.extras + d.salario + d.despesasFixas +
+      d.adicionalComplexidade + d.taxas + d.lucro;
+    expect(centavos(soma)).toBe(r.precos.sugerido);
+  });
+
+  it("preço mínimo 372,31 → lucro 74,46", () => {
+    expect(dividir(r.precos.minimo).lucro).toBe(74.46);
+  });
+
+  it("preço sugerido 580,80 → lucro 251,68", () => {
+    expect(dividir(r.precos.sugerido).lucro).toBe(251.68);
+  });
+
+  it("preço abaixo do custo → lucro negativo (prejuízo)", () => {
+    const d = dividir(200);
+    expect(d.taxas).toBe(30);
+    expect(d.lucro).toBe(-72);
+    expect(d.lucroPercentual).toBeLessThan(0);
+  });
+
+  it("meta + despesas fixas = 0 → todo o tempo é salário", () => {
+    const d = divisaoDoPreco({
+      preco: 440,
+      taxasVenda: 0.15,
+      resultado: r,
+      metaMensal: 0,
+      custosFixosMensais: 0,
+    });
+    expect(d.salario).toBe(150);
+    expect(d.despesasFixas).toBe(0);
+  });
+
+  it.each([0, -1, NaN, Infinity])("preço inválido (%s) → RangeError", (preco) => {
+    expect(() => dividir(preco)).toThrow(RangeError);
+  });
+});
+
+describe("precoComLucro", () => {
+  it("custo 125, taxas 15%, lucro 20% → 192,31", () => {
+    expect(precoComLucro(125, 0.15, 0.2)).toBe(192.31);
+  });
+
+  it("custo 125, taxas 15%, lucro 30% → 227,27", () => {
+    expect(precoComLucro(125, 0.15, 0.3)).toBe(227.27);
+  });
+
+  it("custo 125, taxas 15%, lucro 0 → 147,06", () => {
+    expect(precoComLucro(125, 0.15, 0)).toBe(147.06);
+  });
+
+  it("dá o mesmo preço justo do motor", () => {
+    const r = calcularPrecoProduto(peca, itens, atelie);
+    expect(precoComLucro(r.custo.custoTotal, 0.15, 0.3)).toBe(r.precos.justo);
+  });
+
+  it.each([
+    [0.15, 0.85],
+    [0.4, 0.6],
+    [0.5, 0.6],
+  ])("taxas %s + lucro %s chegam a 100% ou mais → null", (taxas, lucro) => {
+    expect(precoComLucro(125, taxas, lucro)).toBeNull();
+  });
+
+  it.each([
+    [-1, 0.15, 0.2],
+    [125, -0.1, 0.2],
+    [125, 0.15, -0.2],
+    [NaN, 0.15, 0.2],
+    [125, Infinity, 0.2],
+  ])("entrada inválida (%s, %s, %s) → RangeError", (custo, taxas, lucro) => {
+    expect(() => precoComLucro(custo, taxas, lucro)).toThrow(RangeError);
   });
 });
 

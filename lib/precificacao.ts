@@ -68,8 +68,8 @@ const MENSAGENS_ERRO: Record<CodigoErroPrecificacao, string> = {
   VALOR_NEGATIVO: "Algum valor está negativo. Confira os números digitados.",
   HORAS_INVALIDAS: "Informe quantas horas você trabalha por mês (mais que zero).",
   MARGEM_INVALIDA:
-    "As taxas de venda somadas à margem chegam a 100% ou mais. Diminua as taxas ou a margem.",
-  MARGENS_INVERTIDAS: "A margem mínima não pode ser maior que a margem ideal.",
+    "As taxas de venda somadas ao lucro chegam a 100% ou mais. Diminua as taxas ou o lucro.",
+  MARGENS_INVERTIDAS: "O lucro mínimo não pode ser maior que o lucro ideal.",
   FATOR_INVALIDO: "Os fatores de marca e de exclusividade precisam ser maiores que zero.",
   GANHO_INSUFICIENTE:
     "Com esse preço, cada peça não paga o próprio custo. Aumente o preço ou reduza os custos.",

@@ -8,14 +8,11 @@ import { MoneyField } from "@/components/forms/MoneyField";
 import { QuantityField } from "@/components/forms/QuantityField";
 import { TextField } from "@/components/forms/TextField";
 import { useAvisos } from "@/components/ui/Avisos";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { CabecalhoPagina } from "@/components/ui/CabecalhoPagina";
 import { Cartao } from "@/components/ui/Cartao";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ErrorState } from "@/components/ui/ErrorState";
-import { classeBotao } from "@/components/ui/estiloBotao";
-import { Icone } from "@/components/ui/Icone";
 import { LinkBotao } from "@/components/ui/LinkBotao";
 import { Loading } from "@/components/ui/Loading";
 import { formatarMoeda, formatarNumero } from "@/lib/formatar";
@@ -29,13 +26,11 @@ import {
 } from "@/lib/precificacao";
 import { createClient } from "@/lib/supabase/client";
 import { erroFatorMarca, EXPLICACAO_MARCA } from "@/lib/termometro";
-import type { Vitrine } from "@/lib/vitrine";
 import {
   buscarConfiguracoesAtelie,
   salvarConfiguracoesAtelie,
 } from "@/services/atelie.service";
 import { enviarLogo, mensagemErroFoto, removerLogo } from "@/services/fotos.service";
-import { buscarMinhaVitrine } from "@/services/vitrine.service";
 
 type Estado = "carregando" | "erro" | "pronto";
 
@@ -117,11 +112,6 @@ export default function DadosAtelie() {
   const [logo, setLogo] = useState<string | null>(null);
   const [nomeSalvo, setNomeSalvo] = useState("");
 
-  /* Cartão "Sua vitrine": busca própria; carregando ou falha → sem selo. */
-  const [vitrineCartao, setVitrineCartao] = useState<
-    { estado: "carregando" | "erro" } | { estado: "pronto"; vitrine: Vitrine | null }
-  >({ estado: "carregando" });
-
   /* ---------------- Carregamento ---------------- */
 
   useEffect(() => {
@@ -167,22 +157,6 @@ export default function DadosAtelie() {
       ativo = false;
     };
   }, [tentativa]);
-
-  useEffect(() => {
-    let ativo = true;
-
-    buscarMinhaVitrine()
-      .then((vitrine) => {
-        if (ativo) setVitrineCartao({ estado: "pronto", vitrine });
-      })
-      .catch(() => {
-        if (ativo) setVitrineCartao({ estado: "erro" });
-      });
-
-    return () => {
-      ativo = false;
-    };
-  }, []);
 
   /** Link para outra página: com alterações não salvas, pergunta antes. */
   function sairPara(destino: string) {
@@ -237,11 +211,11 @@ export default function DadosAtelie() {
     limparErro("marcaFator");
   }
 
+  /* Só os dois lucros (20 e 30); as taxas são da artesã. */
   function usarSugeridos() {
-    setTaxas(paraPercentual(PADROES_PRECO.taxasVenda));
     setMargemMinima(paraPercentual(PADROES_PRECO.margemMinima));
     setMargemIdeal(paraPercentual(PADROES_PRECO.margemIdeal));
-    setErros((e) => ({ ...e, taxas: "", margemMinima: "", margemIdeal: "" }));
+    setErros((e) => ({ ...e, margemMinima: "", margemIdeal: "" }));
   }
 
   /* ---------------- Validação ---------------- */
@@ -254,8 +228,8 @@ export default function DadosAtelie() {
     if (horasDia === null || horasDia <= 0)
       novos.horasDia = "Digite quantas horas você trabalha por dia.";
     if (taxas === null) novos.taxas = "Digite as taxas de venda, como 15.";
-    if (margemMinima === null) novos.margemMinima = "Digite a margem mínima, como 20.";
-    if (margemIdeal === null) novos.margemIdeal = "Digite a margem ideal, como 30.";
+    if (margemMinima === null) novos.margemMinima = "Digite o lucro mínimo, como 20.";
+    if (margemIdeal === null) novos.margemIdeal = "Digite o lucro ideal, como 30.";
 
     const fator = marcaFator ?? 0;
     const erroFator = erroFatorMarca(marcaNivel, marcaFator);
@@ -396,21 +370,42 @@ export default function DadosAtelie() {
         />
       )}
 
+      {/* Fora do <form>, no topo: envia na hora, não entra no "Sair sem salvar?". */}
+      {estado === "pronto" && (
+        <div className="mb-6">
+          <CartaoFoto
+            tipo="logo"
+            titulo="Logo do ateliê"
+            frase="Seu logo aparece na sua vitrine."
+            caminho={logo}
+            alt={nomeSalvo.trim() || "Logo do ateliê"}
+            idCampo="atelie-logo"
+            aoEnviar={enviarLogoDoAtelie}
+            aoRemover={removerLogoDoAtelie}
+          />
+        </div>
+      )}
+
       {estado === "pronto" && (
         <form onSubmit={salvar} noValidate className="flex flex-col gap-6">
           {/* a) Seu ateliê */}
           <Cartao titulo="Seu ateliê">
             <TextField
+              id="atelie-nome"
               rotulo="Nome do ateliê"
               valor={nome}
               aoMudar={setNome}
               placeholder="Ex.: Ateliê da Maria"
-              dica="Aparece no menu e, no futuro, na sua vitrine."
+              dica="Aparece no menu e na sua vitrine."
             />
           </Cartao>
 
-          {/* b) Quanto você quer ganhar */}
-          <Cartao titulo="Quanto você quer ganhar">
+          {/* b) Sua mão de obra */}
+          <Cartao titulo="Sua mão de obra">
+            <p className="mb-4 text-lg text-texto-suave">
+              Aqui calculamos quanto vale 1 hora do seu trabalho. Esse valor é o seu salário dentro
+              do preço de cada peça.
+            </p>
             <div className="grid gap-6 md:grid-cols-2">
               <MoneyField
                 id="atelie-meta"
@@ -421,13 +416,15 @@ export default function DadosAtelie() {
                   limparErro("meta");
                 }}
                 obrigatorio
+                dica="Seja realista: comece com um valor que você consegue alcançar com as horas que tem, por exemplo de R$ 1.500 a R$ 3.000 por mês. Depois que as vendas crescerem, você aumenta."
                 erro={erros.meta || undefined}
               />
               <MoneyField
-                rotulo="Custos fixos do mês"
+                id="atelie-custosFixos"
+                rotulo="Despesas fixas do mês"
                 valor={custosFixos}
                 aoMudar={setCustosFixos}
-                dica="Luz, internet, transporte, MEI…"
+                dica="Gastos que você paga todo mês, vendendo ou não: luz, internet, celular, MEI (DAS), transporte. Eles são divididos pelas suas horas de trabalho, e cada peça já leva um pedacinho deles."
               />
               <QuantityField
                 id="atelie-dias"
@@ -464,12 +461,18 @@ export default function DadosAtelie() {
               </p>
               <div className="rounded-2xl bg-destaque-suave px-4 py-4 text-destaque-escuro">
                 {valorHora !== null ? (
-                  <p className="text-xl">
-                    Seu valor da hora:{" "}
-                    <strong className="text-[28px] leading-tight">
-                      {formatarMoeda(valorHora)}
-                    </strong>
-                  </p>
+                  <>
+                    <p className="text-xl">
+                      Seu valor da hora:{" "}
+                      <strong className="text-[28px] leading-tight">
+                        {formatarMoeda(valorHora)}
+                      </strong>
+                    </p>
+                    <p className="mt-1 text-lg">
+                      ({formatarMoeda(meta ?? 0)} + {formatarMoeda(custosFixos ?? 0)}) ÷{" "}
+                      {formatarNumero(horasMes, 1)} horas
+                    </p>
+                  </>
                 ) : (
                   <p className="text-lg">{erroValorHora}</p>
                 )}
@@ -477,9 +480,13 @@ export default function DadosAtelie() {
             </div>
           </Cartao>
 
-          {/* c) Taxas e margens */}
-          <Cartao titulo="Taxas e margens">
-            <div className="grid gap-6 md:grid-cols-3">
+          {/* c) Taxas de cada venda */}
+          <Cartao titulo="Taxas de cada venda">
+            <p className="mb-4 text-lg text-texto-suave">
+              Em cada venda, uma parte do dinheiro fica com a maquininha, o site de vendas ou o
+              imposto. O AteliX já coloca isso no preço, para essa parte não sair do seu bolso.
+            </p>
+            <div className="max-w-xs">
               <QuantityField
                 id="atelie-taxas"
                 rotulo="Taxas de venda"
@@ -492,12 +499,22 @@ export default function DadosAtelie() {
                 unidade="%"
                 casas={2}
                 obrigatorio
-                dica="Maquininha, site de vendas, impostos"
+                dica="Some a taxa da maquininha ou do site que você mais usa e o imposto, se tiver. Para quem é MEI, o imposto já está nas despesas fixas (DAS)."
                 erro={erros.taxas || undefined}
               />
+            </div>
+          </Cartao>
+
+          {/* d) Seu lucro (no código e no banco continua "margem") */}
+          <Cartao titulo="Seu lucro">
+            <p className="mb-4 text-lg text-texto-suave">
+              O valor da hora é o seu salário. O lucro é o que sobra para o ateliê crescer: comprar
+              material, guardar uma reserva, investir na marca.
+            </p>
+            <div className="grid gap-6 md:grid-cols-2">
               <QuantityField
                 id="atelie-margemMinima"
-                rotulo="Margem mínima"
+                rotulo="Lucro mínimo"
                 valor={margemMinima}
                 aoMudar={(v) => {
                   setMargemMinima(v);
@@ -506,12 +523,12 @@ export default function DadosAtelie() {
                 unidade="%"
                 casas={2}
                 obrigatorio
-                dica="O menor lucro que você aceita"
+                dica="O menor lucro que você aceita. Ele forma o preço mínimo."
                 erro={erros.margemMinima || undefined}
               />
               <QuantityField
                 id="atelie-margemIdeal"
-                rotulo="Margem ideal"
+                rotulo="Lucro ideal"
                 valor={margemIdeal}
                 aoMudar={(v) => {
                   setMargemIdeal(v);
@@ -521,7 +538,7 @@ export default function DadosAtelie() {
                 unidade="%"
                 casas={2}
                 obrigatorio
-                dica="O lucro que você quer ter"
+                dica="O lucro que você quer ter. Ele forma o preço justo."
                 erro={erros.margemIdeal || undefined}
               />
             </div>
@@ -533,8 +550,12 @@ export default function DadosAtelie() {
             </div>
           </Cartao>
 
-          {/* d) Sua marca */}
+          {/* e) Sua marca */}
           <Cartao titulo="Sua marca">
+            <p className="mb-4 text-lg text-texto-suave">
+              Marcas mais conhecidas podem cobrar mais pelo mesmo trabalho. Isso muda só o preço
+              sugerido.
+            </p>
             <fieldset>
               <legend className="mb-4 text-lg text-texto-suave">
                 Escolha o nível que mais combina com o seu ateliê hoje.
@@ -622,72 +643,6 @@ export default function DadosAtelie() {
             </Button>
           </div>
         </form>
-      )}
-
-      {/* Fora do <form>: envia na hora, não entra no "Sair sem salvar?". */}
-      {estado === "pronto" && (
-        <div className="mt-6">
-          <CartaoFoto
-            tipo="logo"
-            titulo="Logo do ateliê"
-            frase="Seu logo aparece na sua vitrine."
-            caminho={logo}
-            alt={nomeSalvo.trim() || "Logo do ateliê"}
-            idCampo="atelie-logo"
-            aoEnviar={enviarLogoDoAtelie}
-            aoRemover={removerLogoDoAtelie}
-          />
-        </div>
-      )}
-
-      {/* Fora do <form>: não é salvo junto nem fica sob a barra fixa. */}
-      {estado === "pronto" && (
-        <Cartao titulo="Sua vitrine" className="mt-6">
-          <div className="flex flex-col items-start gap-3 text-lg">
-            {vitrineCartao.estado === "pronto" && vitrineCartao.vitrine?.publicada ? (
-              <>
-                <Badge variante="sucesso">Publicada</Badge>
-                <p className="break-all text-texto">
-                  Sua vitrine está no ar: <strong>/v/{vitrineCartao.vitrine.endereco}</strong>
-                </p>
-              </>
-            ) : vitrineCartao.estado === "pronto" && vitrineCartao.vitrine ? (
-              <>
-                <Badge variante="neutro">Não publicada</Badge>
-                <p className="text-texto-suave">
-                  Mostre seus produtos numa página com o seu WhatsApp.
-                </p>
-              </>
-            ) : (
-              <p className="text-texto-suave">
-                Mostre seus produtos numa página com o seu WhatsApp. Suas clientes falam direto
-                com você.
-              </p>
-            )}
-            <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap">
-              <LinkBotao
-                href="/empresa/vitrine"
-                variante="secundario"
-                onClick={sairPara("/empresa/vitrine")}
-              >
-                Arrumar minha vitrine
-              </LinkBotao>
-              {/* Nova aba: não sai da página, por isso não passa pelo sairPara. */}
-              {vitrineCartao.estado === "pronto" && vitrineCartao.vitrine?.publicada && (
-                <a
-                  href={`/v/${vitrineCartao.vitrine.endereco}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={classeBotao({ variante: "secundario", className: "w-full sm:w-auto" })}
-                >
-                  <Icone nome="vitrine" />
-                  <span>Ver minha vitrine</span>
-                  <span className="sr-only"> (abre em nova aba)</span>
-                </a>
-              )}
-            </div>
-          </div>
-        </Cartao>
       )}
 
       <ConfirmDialog

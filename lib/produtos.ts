@@ -239,6 +239,93 @@ export function calcularMetaProduto(
   });
 }
 
+/** Para onde vai o dinheiro de um preço, em reais (centavos). */
+export interface DivisaoDoPreco {
+  materiais: number;
+  embalagem: number;
+  extras: number;
+  /** Parte do valor do tempo que é o salário da artesã (meta). */
+  salario: number;
+  /** Parte do valor do tempo que paga as despesas fixas do mês. */
+  despesasFixas: number;
+  adicionalComplexidade: number;
+  taxas: number;
+  /** O que sobra para o ateliê; negativo = prejuízo. */
+  lucro: number;
+  /** lucro ÷ preço (fração: 0,3 = 30%). */
+  lucroPercentual: number;
+}
+
+/**
+ * Divide um preço nas partes que ele paga. Não muda nenhum cálculo do motor:
+ * usa as partes do custo que o motor já devolveu (resultado) e só reparte o
+ * valor do tempo em salário e despesas fixas, na proporção meta : despesas.
+ * Lucro = preço − todas as outras partes (pode ser negativo).
+ */
+export function divisaoDoPreco(entrada: {
+  preco: number;
+  taxasVenda: number;
+  resultado: Pick<ResultadoPrecoProduto, "custo">;
+  metaMensal: number;
+  custosFixosMensais: number;
+}): DivisaoDoPreco {
+  const { preco, taxasVenda, resultado, metaMensal, custosFixosMensais } = entrada;
+
+  if (!Number.isFinite(preco) || preco <= 0) {
+    throw new RangeError("O preço precisa ser maior que zero.");
+  }
+
+  const { custoMateriais, valorTempo, adicionalComplexidade, embalagem, extras } = resultado.custo;
+
+  const somaMes = metaMensal + custosFixosMensais;
+  /* A despesa é o resto do tempo: salário + despesas = valor do tempo, sem sobra de centavo. */
+  const salario = somaMes > 0 ? centavos((valorTempo * metaMensal) / somaMes) : centavos(valorTempo);
+  const despesasFixas = centavos(valorTempo - salario);
+  const taxas = centavos(preco * taxasVenda);
+
+  const lucro = centavos(
+    preco -
+      (custoMateriais + embalagem + extras + salario + despesasFixas + adicionalComplexidade + taxas)
+  );
+
+  return {
+    materiais: centavos(custoMateriais),
+    embalagem: centavos(embalagem),
+    extras: centavos(extras),
+    salario,
+    despesasFixas,
+    adicionalComplexidade: centavos(adicionalComplexidade),
+    taxas,
+    lucro,
+    lucroPercentual: lucro / preco,
+  };
+}
+
+/**
+ * Preço de uma peça com um lucro escolhido (barra "Arraste e veja"; reservada para a A2).
+ * Usa a mesma conta do preço justo do motor (calcularPrecos), sem marca e sem
+ * exclusividade: custo ÷ (1 − taxas − lucro), em centavos.
+ * Frações: 0,15 = 15%. Devolve null quando taxas + lucro chegam a 100% ou mais.
+ */
+export function precoComLucro(custo: number, taxasVenda: number, lucro: number): number | null {
+  for (const valor of [custo, taxasVenda, lucro]) {
+    if (!Number.isFinite(valor) || valor < 0) {
+      throw new RangeError("Custo, taxas e lucro precisam ser números de zero para cima.");
+    }
+  }
+
+  if (taxasVenda + lucro >= 1) return null;
+
+  return calcularPrecos({
+    custoTotal: custo,
+    taxasVenda,
+    margemMinima: lucro,
+    margemIdeal: lucro,
+    fatorMarca: 1,
+    fatorExclusividade: 1,
+  }).justo;
+}
+
 /** O produto ainda não tem tempo informado. */
 export function faltaTempo(produto: Pick<Produto, "tempo_producao">): boolean {
   return !(Number(produto.tempo_producao) > 0);
@@ -370,7 +457,7 @@ export type OpcaoPreco = "minimo" | "justo" | "sugerido" | "outro";
 /** Rótulo e frase de cada preço, usados pelo painel do produto e pelo Cálculo rápido. */
 export const TEXTOS_PRECO: Record<OpcaoPreco, { rotulo: string; frase: string }> = {
   minimo: { rotulo: "Mínimo", frase: "Abaixo disso, você perde dinheiro." },
-  justo: { rotulo: "Justo", frase: "Paga seu tempo, os custos e a margem ideal." },
+  justo: { rotulo: "Justo", frase: "Paga seu tempo, os custos e o lucro ideal." },
   sugerido: {
     rotulo: "Sugerido",
     frase: "O justo com o valor da sua marca e da exclusividade.",
