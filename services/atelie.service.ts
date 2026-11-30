@@ -144,6 +144,29 @@ export async function salvarConfiguracoesAtelie(
 }
 
 /**
+ * Grava só o nível do valor da hora (1 a 20; Etapa V). Não muda modo_hora
+ * nem as colunas de marca. Nível inválido é recusado antes de ir ao banco.
+ */
+export async function salvarNivelHora(nivel: number): Promise<ConfiguracoesAtelie> {
+  if (!nivelHoraValido(nivel)) throw new RangeError("O nível vai de 1 a 20.");
+
+  const user = await usuariaLogada();
+
+  const { data, error } = await supabase
+    .from("business_metrics")
+    .update({ nivel_hora: nivel })
+    .eq("user_id", user.id)
+    .select(COLUNAS)
+    .maybeSingle();
+
+  if (error) throw error;
+  /* O RLS não dá erro quando nenhuma linha muda: confere se gravou. */
+  if (!data) throw new Error("Não foi possível salvar o nível. Tente de novo.");
+
+  return normalizar(data as Record<string, unknown>);
+}
+
+/**
  * Grava só o nível da marca (botão "Usar este nível" do termômetro).
  * Mesma regra de Dados do ateliê: escolher um nível usa o fator padrão dele;
  * só Referência aceita fator livre, 2 ou mais (erroFatorMarca). Grava também

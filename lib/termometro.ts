@@ -3,6 +3,7 @@
    o motor continua usando marca_nivel e marca_fator do ateliê. */
 
 /* Caminho relativo de propósito: o Vitest roda sem o atalho "@/". */
+import { faixaDoNivel, nivelHoraPorPontos } from "./nivelHora";
 import { PADROES_PRECO, type NivelMarca } from "./precificacao";
 
 // ---------------------------------------------------------------------
@@ -54,6 +55,9 @@ export interface ResultadoTermometro {
   pontos: PontosTermometro;
   /** 0 a 15. */
   total: number;
+  /** Nível do valor da hora sugerido, 1 a 20 (Etapa V): nivelHoraPorPontos(total). */
+  nivelHora: number;
+  /** Faixa do nível sugerido (Começando … Referência): faixaDoNivel(nivelHora). */
   nivelSugerido: NivelMarca;
 }
 
@@ -147,7 +151,10 @@ export function nivelPorPontos(total: number): NivelMarca {
   return "referencia";
 }
 
-/** Pontos de cada pergunta, total e nível sugerido. */
+/**
+ * Pontos de cada pergunta, total, nível do valor da hora sugerido (1 a 20)
+ * e a faixa dele. A faixa é a mesma de nivelPorPontos para todos os pontos.
+ */
 export function calcularTermometro(r: RespostasTermometro): ResultadoTermometro {
   const pontos: PontosTermometro = {
     seguidores: pontosSeguidores(r.seguidores),
@@ -159,7 +166,9 @@ export function calcularTermometro(r: RespostasTermometro): ResultadoTermometro 
   const total =
     pontos.seguidores + pontos.vendas + pontos.espera + pontos.clientes + pontos.presenca;
 
-  return { pontos, total, nivelSugerido: nivelPorPontos(total) };
+  const nivelHora = nivelHoraPorPontos(total);
+
+  return { pontos, total, nivelHora, nivelSugerido: faixaDoNivel(nivelHora) };
 }
 
 // ---------------------------------------------------------------------

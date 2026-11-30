@@ -13,6 +13,7 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { LinkBotao } from "@/components/ui/LinkBotao";
 import { Loading } from "@/components/ui/Loading";
 import { formatarNumero } from "@/lib/formatar";
+import { faixaDoNivel } from "@/lib/nivelHora";
 import { PADROES_PRECO, ROTULOS_MARCA, type NivelMarca } from "@/lib/precificacao";
 import {
   calcularTermometro,
@@ -85,10 +86,10 @@ function rascunhoDoRegistro(r: RegistroTermometro): RascunhoTermometro {
     vendasMes: r.vendas_mes,
     espera: r.espera,
     clientesVoltam: r.clientes_voltam,
-    midia: r.midia,
-    feiras: r.feiras,
-    premios: r.premios,
-    aulas: r.aulas,
+    midia: r.midia ?? false,
+    feiras: r.feiras ?? false,
+    premios: r.premios ?? false,
+    aulas: r.aulas ?? false,
   };
 }
 
@@ -200,7 +201,7 @@ export default function TermometroPage() {
         return;
       }
 
-      const nivel: NivelMarca = salvo.nivel_sugerido;
+      const nivel: NivelMarca = faixaDoNivel(salvo.nivel_sugerido);
       try {
         setConfig(
           await salvarNivelMarca(
@@ -429,7 +430,7 @@ export default function TermometroPage() {
                 {anteriores.map((r) => (
                   <li key={r.mes} className="border-b border-borda py-2 last:border-b-0">
                     {rotuloMes(r.mes)} — {r.pontos} {r.pontos === 1 ? "ponto" : "pontos"} —{" "}
-                    {ROTULOS_MARCA[r.nivel_sugerido]}
+                    {ROTULOS_MARCA[faixaDoNivel(r.nivel_sugerido)]}
                   </li>
                 ))}
               </ul>

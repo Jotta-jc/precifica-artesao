@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { faixaDoNivel, nivelHoraPorPontos } from "./nivelHora";
 import {
   calcularTermometro,
   erroFatorMarca,
@@ -94,8 +95,16 @@ describe("nivelPorPontos", () => {
   });
 });
 
+describe("faixa do nível do valor da hora", () => {
+  it("de 0 a 15 pontos, a faixa de nivelHoraPorPontos é a mesma de nivelPorPontos", () => {
+    for (let p = 0; p <= 15; p++) {
+      expect(faixaDoNivel(nivelHoraPorPontos(p))).toBe(nivelPorPontos(p));
+    }
+  });
+});
+
 describe("calcularTermometro", () => {
-  it("caso completo: 1 + 2 + 2 + 1 + 3 = 9 → Reconhecida", () => {
+  it("caso completo: 1 + 2 + 2 + 1 + 3 = 9 → nível 12, Reconhecida", () => {
     expect(
       calcularTermometro({
         seguidores: 1500,
@@ -110,8 +119,45 @@ describe("calcularTermometro", () => {
     ).toEqual({
       pontos: { seguidores: 1, vendas: 2, espera: 2, clientes: 1, presenca: 3 },
       total: 9,
+      nivelHora: 12,
       nivelSugerido: "reconhecida",
     });
+  });
+
+  it("12 pontos (3 + 3 + 3 + 3 + 0) → nível 16, Referência", () => {
+    expect(
+      calcularTermometro({
+        seguidores: 20000,
+        vendasMes: 50,
+        espera: "mais_1_mes",
+        clientesVoltam: "50_mais",
+        midia: false,
+        feiras: false,
+        premios: false,
+        aulas: false,
+      })
+    ).toEqual({
+      pontos: { seguidores: 3, vendas: 3, espera: 3, clientes: 3, presenca: 0 },
+      total: 12,
+      nivelHora: 16,
+      nivelSugerido: "referencia",
+    });
+  });
+
+  it("0 pontos → nível 1, Começando", () => {
+    const r = calcularTermometro({
+      seguidores: 0,
+      vendasMes: 0,
+      espera: "sem_espera",
+      clientesVoltam: "menos_10",
+      midia: false,
+      feiras: false,
+      premios: false,
+      aulas: false,
+    });
+    expect(r.total).toBe(0);
+    expect(r.nivelHora).toBe(1);
+    expect(r.nivelSugerido).toBe("comecando");
   });
 });
 
