@@ -50,7 +50,7 @@ export default function PoliticaDePrivacidade() {
 
       <CabecalhoPagina
         titulo="Política de privacidade"
-        subtitulo="Última atualização: 22 de novembro de 2026"
+        subtitulo="Última atualização: 30 de novembro de 2026"
       />
 
       <div className="flex flex-col gap-6">
@@ -71,7 +71,8 @@ export default function PoliticaDePrivacidade() {
             <li>
               Do seu ateliê: o que você cadastra no sistema, como nome do ateliê, meta de ganho,
               custos, materiais, estoque, produtos, preços, respostas do termômetro da marca,
-              pedidos e clientes.
+              pedidos e clientes. Também o nível do valor da sua hora, se você calcula a hora
+              pelo nível ou do seu jeito, e se você está começando a vender.
             </li>
             <li>
               Da sua vitrine: endereço da vitrine, WhatsApp, Instagram, texto &quot;Sobre o
@@ -118,7 +119,7 @@ export default function PoliticaDePrivacidade() {
             &quot;Preço sob consulta&quot;) e prazo.
           </Paragrafo>
           <Paragrafo>
-            Nunca aparecem na vitrine: custos, margens, ficha técnica, preço sugerido, clientes e
+            Nunca aparecem na vitrine: custos, lucro, ficha técnica, preço sugerido, clientes e
             pedidos.
           </Paragrafo>
           <Paragrafo>
