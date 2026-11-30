@@ -3,19 +3,18 @@
 import { useState, type FormEvent } from "react";
 
 import { MoneyField } from "@/components/forms/MoneyField";
+import { OpcoesGrandes, type OpcaoGrande } from "@/components/forms/OpcoesGrandes";
 import { QuantityField } from "@/components/forms/QuantityField";
 import { SelectField } from "@/components/forms/SelectField";
 import { TextField } from "@/components/forms/TextField";
 import { useAvisos } from "@/components/ui/Avisos";
 import { Button } from "@/components/ui/Button";
+import type { Complexidade, Exclusividade } from "@/lib/precificacao";
 import {
-  ROTULOS_COMPLEXIDADE,
-  ROTULOS_EXCLUSIVIDADE,
-  type Complexidade,
-  type Exclusividade,
-} from "@/lib/precificacao";
-import {
+  DICAS_OUTROS_GASTOS,
+  opcoesComplexidade,
   ROTULOS_TIPO,
+  TEXTOS_EXCLUSIVIDADE,
   validarProduto,
   type DadosProduto,
   type TipoProduto,
@@ -36,20 +35,23 @@ interface FormularioProdutoProps {
 /** Valor especial do select de categoria para abrir o campo de nova categoria. */
 const NOVA_CATEGORIA = "__nova__";
 
-const TIPOS: { valor: TipoProduto; explicacao: string }[] = [
-  { valor: "fisico", explicacao: "Algo que você produz e entrega: bolsa, tapete, cachepô." },
-  { valor: "aula", explicacao: "Um curso ou uma oficina em que você ensina." },
+const TIPOS: OpcaoGrande<TipoProduto>[] = [
+  {
+    valor: "fisico",
+    rotulo: ROTULOS_TIPO.fisico,
+    descricao: "Algo que você produz e entrega: bolsa, tapete, cachepô.",
+  },
+  {
+    valor: "aula",
+    rotulo: ROTULOS_TIPO.aula,
+    descricao: "Um curso ou uma oficina em que você ensina.",
+  },
 ];
 
-const opcoesComplexidade = (Object.keys(ROTULOS_COMPLEXIDADE) as Complexidade[]).map((n) => ({
-  valor: n,
-  rotulo: ROTULOS_COMPLEXIDADE[n],
-}));
-
-const opcoesExclusividade = (Object.keys(ROTULOS_EXCLUSIVIDADE) as Exclusividade[]).map((n) => ({
-  valor: n,
-  rotulo: ROTULOS_EXCLUSIVIDADE[n],
-}));
+/* Os 4 níveis de exclusividade, com rótulo e frase (lib/produtos.ts). */
+const OPCOES_EXCLUSIVIDADE: OpcaoGrande<Exclusividade>[] = (
+  Object.keys(TEXTOS_EXCLUSIVIDADE) as Exclusividade[]
+).map((valor) => ({ valor, ...TEXTOS_EXCLUSIVIDADE[valor] }));
 
 /* Ordem dos campos na tela, para levar o foco ao primeiro erro. */
 const ORDEM_CAMPOS: (keyof DadosProduto)[] = [
@@ -87,11 +89,18 @@ export function FormularioProduto({
   );
   const [tipo, setTipo] = useState<TipoProduto>(valoresIniciais?.tipo ?? "fisico");
   const [tempo, setTempo] = useState<number | null>(valoresIniciais?.tempo_producao ?? null);
-  const [complexidade, setComplexidade] = useState<Complexidade>(
+  /* Produto novo nasce com "Simples" e "Produção regular" marcados. O tipo
+     aceita null (nenhum cartão marcado); a validação pede a escolha. */
+  const [complexidade, setComplexidade] = useState<Complexidade | null>(
     valoresIniciais?.nivel_complexidade ?? "simples"
   );
-  const [exclusividade, setExclusividade] = useState<Exclusividade>(
+  const [exclusividade, setExclusividade] = useState<Exclusividade | null>(
     valoresIniciais?.nivel_exclusividade ?? "regular"
+  );
+  /* Cartões de complexidade montados com a complexidade GRAVADA ao abrir:
+     "Peça de autor" (opção antiga) não some se ela clicar em outro cartão. */
+  const [opcoesDeComplexidade] = useState(() =>
+    opcoesComplexidade(valoresIniciais?.nivel_complexidade)
   );
   const [embalagem, setEmbalagem] = useState<number | null>(valoresIniciais?.embalagem ?? null);
   const [extras, setExtras] = useState<number | null>(valoresIniciais?.custos_extras ?? null);
@@ -161,29 +170,44 @@ export function FormularioProduto({
   function enviar(e: FormEvent) {
     e.preventDefault();
 
-    /* Aula: sem exclusividade (regular) e sem embalagem (0). Vazio = 0. */
-    const dados: DadosProduto = {
+    /* Aula: sem exclusividade (regular) e sem embalagem (0). Vazio = 0.
+       Cartão sem escolha vai como vazio para a validação ("Escolha a ..."). */
+    const paraValidar: Partial<DadosProduto> = {
       nome: nome.trim(),
       tipo,
       categoria_id: categoriaId ? Number(categoriaId) : null,
       tempo_producao: tempo ?? 0,
-      nivel_complexidade: complexidade,
-      nivel_exclusividade: fisico ? exclusividade : "regular",
+      nivel_complexidade: complexidade ?? undefined,
+      nivel_exclusividade: fisico ? (exclusividade ?? undefined) : "regular",
       embalagem: fisico ? (embalagem ?? 0) : 0,
       custos_extras: extras ?? 0,
     };
 
-    const novos = validarProduto(dados);
+    const novos = validarProduto(paraValidar);
     setErros(novos);
 
     const primeiro = ORDEM_CAMPOS.find((campo) => novos[campo]);
 
     if (primeiro) {
+      /* Nos cartões, o id fica no primeiro radio de cada grupo. */
       document.getElementById(`produto-${primeiro}`)?.focus();
       return;
     }
 
-    aoSalvar(dados);
+    /* A validação já garantiu as escolhas; a conferência abaixo só deixa
+       o tipo certo para o TypeScript. */
+    if (complexidade === null || (fisico && exclusividade === null)) return;
+
+    aoSalvar({
+      nome: nome.trim(),
+      tipo,
+      categoria_id: categoriaId ? Number(categoriaId) : null,
+      tempo_producao: tempo ?? 0,
+      nivel_complexidade: complexidade,
+      nivel_exclusividade: fisico && exclusividade !== null ? exclusividade : "regular",
+      embalagem: fisico ? (embalagem ?? 0) : 0,
+      custos_extras: extras ?? 0,
+    });
   }
 
   return (
@@ -260,48 +284,19 @@ export function FormularioProduto({
       </div>
 
       {/* Tipo: botões de opção grandes */}
-      <fieldset>
-        <legend className="mb-2 text-lg font-bold text-texto">Tipo</legend>
-        <p className="mb-3 text-base text-texto-suave">
-          Escolha se você vende uma peça ou uma aula.
-        </p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {TIPOS.map(({ valor, explicacao }, indice) => {
-            const escolhido = tipo === valor;
-
-            return (
-              <label
-                key={valor}
-                className={`flex min-h-[88px] cursor-pointer items-start gap-3 rounded-2xl border-2 p-4 focus-within:ring-[3px] focus-within:ring-destaque ${
-                  escolhido
-                    ? "border-destaque bg-destaque-suave"
-                    : "border-borda-campo bg-cartao hover:bg-fundo"
-                }`}
-              >
-                <input
-                  id={indice === 0 ? "produto-tipo" : undefined}
-                  type="radio"
-                  name="tipo"
-                  value={valor}
-                  checked={escolhido}
-                  onChange={() => {
-                    setTipo(valor);
-                    limparErro("tipo");
-                  }}
-                  className="mt-1 h-6 w-6 shrink-0 accent-destaque focus:outline-none"
-                />
-                <span className="flex flex-col gap-1">
-                  <span className="text-lg font-bold text-texto">{ROTULOS_TIPO[valor]}</span>
-                  <span className="text-base text-texto-suave">{explicacao}</span>
-                </span>
-              </label>
-            );
-          })}
-        </div>
-        {erros.tipo && (
-          <p className="mt-2 text-base font-bold text-perigo">{erros.tipo}</p>
-        )}
-      </fieldset>
+      <OpcoesGrandes
+        id="produto-tipo"
+        legenda="Tipo"
+        dica="Escolha se você vende uma peça ou uma aula."
+        name="tipo"
+        opcoes={TIPOS}
+        valor={tipo}
+        aoMudar={(v) => {
+          setTipo(v);
+          limparErro("tipo");
+        }}
+        erro={erros.tipo || undefined}
+      />
 
       <div className="grid gap-6 md:grid-cols-2">
         <QuantityField
@@ -321,37 +316,42 @@ export function FormularioProduto({
           }
           erro={erros.tempo_producao || undefined}
         />
+      </div>
 
-        <SelectField
-          id="produto-nivel_complexidade"
-          rotulo="Complexidade"
-          valor={complexidade}
+      {/* Complexidade: Simples, Média, Difícil (e "Peça de autor" só se já gravada). */}
+      <OpcoesGrandes
+        id="produto-nivel_complexidade"
+        legenda="Complexidade"
+        dica="Trabalhos mais difíceis valem mais pela sua hora."
+        name="nivel_complexidade"
+        opcoes={opcoesDeComplexidade}
+        valor={complexidade}
+        aoMudar={(v) => {
+          setComplexidade(v);
+          limparErro("nivel_complexidade");
+        }}
+        erro={erros.nivel_complexidade || undefined}
+        colunas={3}
+      />
+
+      {/* Exclusividade: só peça física (aula grava "regular"). */}
+      {fisico && (
+        <OpcoesGrandes
+          id="produto-nivel_exclusividade"
+          legenda="Exclusividade"
+          dica="Peças raras ou únicas podem ter um preço maior."
+          name="nivel_exclusividade"
+          opcoes={OPCOES_EXCLUSIVIDADE}
+          valor={exclusividade}
           aoMudar={(v) => {
-            setComplexidade(v as Complexidade);
-            limparErro("nivel_complexidade");
+            setExclusividade(v);
+            limparErro("nivel_exclusividade");
           }}
-          opcoes={opcoesComplexidade}
-          textoVazio="Escolha a complexidade"
-          dica="Trabalhos mais difíceis valem mais pela sua hora."
-          erro={erros.nivel_complexidade || undefined}
+          erro={erros.nivel_exclusividade || undefined}
         />
+      )}
 
-        {fisico && (
-          <SelectField
-            id="produto-nivel_exclusividade"
-            rotulo="Exclusividade"
-            valor={exclusividade}
-            aoMudar={(v) => {
-              setExclusividade(v as Exclusividade);
-              limparErro("nivel_exclusividade");
-            }}
-            opcoes={opcoesExclusividade}
-            textoVazio="Escolha a exclusividade"
-            dica="Peças raras ou únicas podem ter um preço maior."
-            erro={erros.nivel_exclusividade || undefined}
-          />
-        )}
-
+      <div className="grid gap-6 md:grid-cols-2">
         {fisico && (
           <MoneyField
             id="produto-embalagem"
@@ -374,11 +374,7 @@ export function FormularioProduto({
             setExtras(v);
             limparErro("custos_extras");
           }}
-          dica={
-            fisico
-              ? "Gastos que não estão na ficha de materiais. Deixe vazio se não tiver."
-              : "Quanto custa o que a aluna leva para casa. Deixe vazio se não tiver."
-          }
+          dica={fisico ? DICAS_OUTROS_GASTOS.pecaFormulario : DICAS_OUTROS_GASTOS.aula}
           erro={erros.custos_extras || undefined}
         />
       </div>

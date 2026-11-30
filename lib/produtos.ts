@@ -529,7 +529,7 @@ export const DICAS_OUTROS_GASTOS = {
     "Gastos desta peça que não estão na ficha de materiais, como etiqueta personalizada, frete do material ou brinde. Deixe vazio se não tiver.",
   pecaCalculoRapido:
     "Gastos desta peça que não estão na lista de materiais, como etiqueta personalizada, frete do material ou brinde. Deixe vazio se não tiver.",
-  aula: "Ex.: apostila impressa, kit de material, certificado.",
+  aula: "Quanto custa o que a aluna leva para casa, como apostila impressa, kit de material ou certificado. Deixe vazio se não tiver.",
 } as const;
 
 /** O produto ainda não tem tempo informado. */
