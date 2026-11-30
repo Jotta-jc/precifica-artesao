@@ -17,6 +17,8 @@ import {
   custoDoMaterial,
   ErroPrecificacao,
   PADROES_PRECO,
+  ROTULOS_COMPLEXIDADE,
+  ROTULOS_EXCLUSIVIDADE,
   type Complexidade,
   type CustoPeca,
   type Exclusividade,
@@ -396,6 +398,139 @@ export function precoComLucro(custo: number, taxasVenda: number, lucro: number):
     fatorExclusividade: 1,
   }).justo;
 }
+
+/**
+ * O inverso de precoComLucro: o lucro (fração do preço) que um preço deixa,
+ * 1 − taxas − custo ÷ preço. Sem arredondar: pode ser negativo (preço abaixo
+ * do custo) ou passar de 0,6. Preço ≤ 0 ou que não é número, ou custo e
+ * taxas negativos ou que não são número → RangeError.
+ */
+export function lucroDoPreco(custo: number, taxasVenda: number, preco: number): number {
+  for (const valor of [custo, taxasVenda]) {
+    if (!Number.isFinite(valor) || valor < 0) {
+      throw new RangeError("Custo e taxas precisam ser números de zero para cima.");
+    }
+  }
+  if (!Number.isFinite(preco) || preco <= 0) {
+    throw new RangeError("O preço precisa ser maior que zero.");
+  }
+
+  return 1 - taxasVenda - custo / preco;
+}
+
+// ---------------------------------------------------------------------
+// Barra de lucro (Etapa A2): percentuais na tela (20 = 20%)
+// ---------------------------------------------------------------------
+
+/** A barra de lucro vai de 0% a 60%, de 1 em 1. */
+export const LUCRO_MAXIMO_BARRA = 60;
+
+/** Proteção: percentual precisa ser um número finito. */
+function exigirPercentual(percentual: number): number {
+  if (!Number.isFinite(percentual)) {
+    throw new RangeError("O lucro precisa ser um número.");
+  }
+  /* Tira o "ruído" de conta (29,9999999 → 30) antes de comparar. */
+  return Math.round(percentual * 1e6) / 1e6;
+}
+
+function limitarNaBarra(valor: number): number {
+  return Math.min(LUCRO_MAXIMO_BARRA, Math.max(0, valor));
+}
+
+/** Posição do polegar: o inteiro mais perto, limitado a 0–60. */
+export function posicaoNaBarra(percentual: number): number {
+  return limitarNaBarra(Math.round(exigirPercentual(percentual)));
+}
+
+/**
+ * Botões "− 1%" e "+ 1%": de um inteiro, anda 1; de um valor com casas
+ * (ex.: 22,5), vai para o inteiro de baixo ("menos") ou de cima ("mais").
+ * Sempre limitado a 0–60.
+ */
+export function passoDoLucro(percentual: number, direcao: "menos" | "mais"): number {
+  const valor = exigirPercentual(percentual);
+
+  if (Number.isInteger(valor)) {
+    return limitarNaBarra(direcao === "menos" ? valor - 1 : valor + 1);
+  }
+  return limitarNaBarra(direcao === "menos" ? Math.floor(valor) : Math.ceil(valor));
+}
+
+/** "20%" ou "22,5%": uma casa só quando houver; negativo com o sinal "-". */
+export function textoPercentual(percentual: number): string {
+  const arredondado = Math.round(exigirPercentual(percentual) * 10) / 10;
+  /* "|| 0" evita "-0%" quando o número arredonda para zero. */
+  const valor = arredondado || 0;
+  const texto = Number.isInteger(valor) ? String(valor) : valor.toFixed(1).replace(".", ",");
+  return `${texto}%`;
+}
+
+// ---------------------------------------------------------------------
+// Opções de complexidade, exclusividade e "Outros gastos" (Etapa A2)
+// ---------------------------------------------------------------------
+
+/** Rótulo e frase de cada nível de complexidade (cartões das telas). */
+export const TEXTOS_COMPLEXIDADE: Record<Complexidade, { rotulo: string; descricao: string }> = {
+  simples: {
+    rotulo: ROTULOS_COMPLEXIDADE.simples,
+    descricao: "Modelo e pontos que você já faz com facilidade.",
+  },
+  media: {
+    rotulo: ROTULOS_COMPLEXIDADE.media,
+    descricao: "Pede atenção em alguns detalhes. Sua hora vale 15% a mais.",
+  },
+  dificil: {
+    rotulo: ROTULOS_COMPLEXIDADE.dificil,
+    descricao: "Pontos trabalhosos ou acabamento caprichado. Sua hora vale 30% a mais.",
+  },
+  autor: {
+    rotulo: ROTULOS_COMPLEXIDADE.autor,
+    descricao: "Opção antiga (+50%). Você pode manter ou escolher outra.",
+  },
+};
+
+/** Rótulo e frase de cada nível de exclusividade (cartões das telas). */
+export const TEXTOS_EXCLUSIVIDADE: Record<Exclusividade, { rotulo: string; descricao: string }> = {
+  regular: {
+    rotulo: ROTULOS_EXCLUSIVIDADE.regular,
+    descricao: "Você faz sempre igual, quantas pedirem.",
+  },
+  encomenda: {
+    rotulo: ROTULOS_EXCLUSIVIDADE.encomenda,
+    descricao: "Feita sob pedido da cliente. Preço 5% maior.",
+  },
+  limitada: {
+    rotulo: ROTULOS_EXCLUSIVIDADE.limitada,
+    descricao: "Poucas unidades do modelo. Preço 10% maior.",
+  },
+  unica: {
+    rotulo: ROTULOS_EXCLUSIVIDADE.unica,
+    descricao: "Só existe uma. Preço 25% maior.",
+  },
+};
+
+/**
+ * Cartões de complexidade: Simples, Média e Difícil. "Peça de autor" (opção
+ * antiga, +50%) só aparece, no fim, para o produto que já está gravado
+ * assim; o motor, a validação e o banco continuam aceitando "autor".
+ */
+export function opcoesComplexidade(
+  atualGravada: Complexidade | null | undefined
+): { valor: Complexidade; rotulo: string; descricao: string }[] {
+  const niveis: Complexidade[] = ["simples", "media", "dificil"];
+  if (atualGravada === "autor") niveis.push("autor");
+  return niveis.map((valor) => ({ valor, ...TEXTOS_COMPLEXIDADE[valor] }));
+}
+
+/** Dicas do campo "Outros gastos" (peça) ou "Apostila ou material entregue" (aula). */
+export const DICAS_OUTROS_GASTOS = {
+  pecaFormulario:
+    "Gastos desta peça que não estão na ficha de materiais, como etiqueta personalizada, frete do material ou brinde. Deixe vazio se não tiver.",
+  pecaCalculoRapido:
+    "Gastos desta peça que não estão na lista de materiais, como etiqueta personalizada, frete do material ou brinde. Deixe vazio se não tiver.",
+  aula: "Ex.: apostila impressa, kit de material, certificado.",
+} as const;
 
 /** O produto ainda não tem tempo informado. */
 export function faltaTempo(produto: Pick<Produto, "tempo_producao">): boolean {

@@ -18,12 +18,20 @@ import {
   filtrarProdutos,
   horasPorMes,
   itensDoCalculoRapido,
+  DICAS_OUTROS_GASTOS,
+  LUCRO_MAXIMO_BARRA,
+  lucroDoPreco,
   materiaisParaCalculo,
   metaDoAtelie,
+  opcoesComplexidade,
+  passoDoLucro,
+  posicaoNaBarra,
   precoAbaixoDoMinimo,
   precoComLucro,
   precoDaEscolha,
   SEM_CATEGORIA,
+  TEXTOS_EXCLUSIVIDADE,
+  textoPercentual,
   validarProduto,
   valorHoraDoAtelie,
   type FiltrosProdutos,
@@ -323,6 +331,142 @@ describe("precoComLucro", () => {
     [125, Infinity, 0.2],
   ])("entrada inválida (%s, %s, %s) → RangeError", (custo, taxas, lucro) => {
     expect(() => precoComLucro(custo, taxas, lucro)).toThrow(RangeError);
+  });
+});
+
+describe("lucroDoPreco (o inverso de precoComLucro)", () => {
+  it.each([0, 0.2, 0.3, 0.45])("ida e volta: lucro %s → preço → lucro", (lucro) => {
+    const preco = precoComLucro(125, 0.15, lucro);
+    expect(preco).not.toBeNull();
+    /* O preço sai em centavos, então o lucro volta quase igual. */
+    expect(lucroDoPreco(125, 0.15, preco as number)).toBeCloseTo(lucro, 3);
+  });
+
+  it("preço 192,31 com custo 125 e taxas 15% → quase 20%", () => {
+    expect(lucroDoPreco(125, 0.15, 192.31)).toBeCloseTo(0.2, 4);
+  });
+
+  it("preço menor que o custo → lucro negativo (125 em 100 com 15% de taxas → −40%)", () => {
+    expect(lucroDoPreco(125, 0.15, 100)).toBeCloseTo(-0.4, 10);
+  });
+
+  it("acima de 60% não é cortado (custo 10, preço 100, taxas 15% → 75%)", () => {
+    expect(lucroDoPreco(10, 0.15, 100)).toBeCloseTo(0.75, 10);
+  });
+
+  it.each([
+    [125, 0.15, 0],
+    [125, 0.15, -1],
+    [125, 0.15, NaN],
+    [125, 0.15, Infinity],
+    [-1, 0.15, 100],
+    [125, -0.1, 100],
+    [NaN, 0.15, 100],
+    [125, Infinity, 100],
+  ])("entrada inválida (custo %s, taxas %s, preço %s) → RangeError", (custo, taxas, preco) => {
+    expect(() => lucroDoPreco(custo, taxas, preco)).toThrow(RangeError);
+  });
+});
+
+describe("barra de lucro: posicaoNaBarra, passoDoLucro, textoPercentual", () => {
+  it("LUCRO_MAXIMO_BARRA é 60", () => {
+    expect(LUCRO_MAXIMO_BARRA).toBe(60);
+  });
+
+  it.each([
+    [20, 20],
+    [22.5, 23],
+    [22.4, 22],
+    [0, 0],
+    [60, 60],
+    [-3, 0],
+    [75, 60],
+    [29.9999999, 30],
+  ])("posicaoNaBarra(%s) → %s", (percentual, posicao) => {
+    expect(posicaoNaBarra(percentual)).toBe(posicao);
+  });
+
+  it.each([
+    [20, "menos", 19],
+    [20, "mais", 21],
+    [22.5, "menos", 22],
+    [22.5, "mais", 23],
+    [0, "menos", 0],
+    [0, "mais", 1],
+    [60, "mais", 60],
+    [60, "menos", 59],
+    [-3, "mais", 0],
+    [-3, "menos", 0],
+    [75, "menos", 60],
+    [75, "mais", 60],
+    [29.9999999, "mais", 31],
+  ] as const)("passoDoLucro(%s, %s) → %s", (percentual, direcao, resultado) => {
+    expect(passoDoLucro(percentual, direcao)).toBe(resultado);
+  });
+
+  it.each([
+    [20, "20%"],
+    [22.5, "22,5%"],
+    [22.45, "22,5%"],
+    [-3, "-3%"],
+    [75, "75%"],
+    [0, "0%"],
+    [60, "60%"],
+    [-0.01, "0%"],
+  ])("textoPercentual(%s) → %s", (percentual, texto) => {
+    expect(textoPercentual(percentual)).toBe(texto);
+  });
+
+  it.each([NaN, Infinity])("percentual inválido (%s) → RangeError", (percentual) => {
+    expect(() => posicaoNaBarra(percentual)).toThrow(RangeError);
+    expect(() => passoDoLucro(percentual, "mais")).toThrow(RangeError);
+    expect(() => textoPercentual(percentual)).toThrow(RangeError);
+  });
+});
+
+describe("opções de complexidade e exclusividade (cartões)", () => {
+  it("sem 'autor' gravado: Simples, Média e Difícil", () => {
+    expect(opcoesComplexidade("dificil").map((o) => o.valor)).toEqual([
+      "simples",
+      "media",
+      "dificil",
+    ]);
+    expect(opcoesComplexidade(null).map((o) => o.valor)).toEqual(["simples", "media", "dificil"]);
+    expect(opcoesComplexidade(undefined)).toHaveLength(3);
+  });
+
+  it("produto gravado como 'autor': a opção antiga aparece no fim", () => {
+    const opcoes = opcoesComplexidade("autor");
+    expect(opcoes.map((o) => o.valor)).toEqual(["simples", "media", "dificil", "autor"]);
+    expect(opcoes[3]).toEqual({
+      valor: "autor",
+      rotulo: "Peça de autor",
+      descricao: "Opção antiga (+50%). Você pode manter ou escolher outra.",
+    });
+  });
+
+  it("cada opção traz rótulo e frase", () => {
+    expect(opcoesComplexidade("simples")[1]).toEqual({
+      valor: "media",
+      rotulo: "Média",
+      descricao: "Pede atenção em alguns detalhes. Sua hora vale 15% a mais.",
+    });
+  });
+
+  it("exclusividade: os 4 níveis com os rótulos de sempre", () => {
+    expect(Object.keys(TEXTOS_EXCLUSIVIDADE)).toEqual(["regular", "encomenda", "limitada", "unica"]);
+    expect(TEXTOS_EXCLUSIVIDADE.unica).toEqual({
+      rotulo: "Peça única",
+      descricao: "Só existe uma. Preço 25% maior.",
+    });
+  });
+
+  it("dicas de Outros gastos: formulário cita a ficha; Cálculo rápido, a lista", () => {
+    expect(DICAS_OUTROS_GASTOS.pecaFormulario).toContain("ficha de materiais");
+    expect(DICAS_OUTROS_GASTOS.pecaCalculoRapido).toContain("lista de materiais");
+    expect(DICAS_OUTROS_GASTOS.pecaCalculoRapido).toBe(
+      DICAS_OUTROS_GASTOS.pecaFormulario.replace("ficha de materiais", "lista de materiais")
+    );
   });
 });
 
