@@ -204,7 +204,9 @@ As telas de clientes, produtos e materiais tratam o código `23503` com mensagem
   - `montar_banco_dev.sql` monta o banco vazio: baseline + migrations, numa transação só, com uma trava que cancela tudo se `public.products` já existir. Cada migration nova é acrescentada a ele.
   - `comparar_estrutura.sql` é uma consulta só de leitura, com uma linha por grupo (quantidade + md5), rodada nos dois projetos para confirmar que a estrutura é igual.
   - `detalhar_estrutura.sql` lista, item por item, os grupos que deram diferentes (para baixar em CSV nos dois projetos).
-- **Migrations PENDENTES na produção:** `20261129120000_permissoes_sequencias_e_padroes.sql` (aplicada no dev em 29/11; vai com a Etapa V).
+- **Migrations PENDENTES na produção** (nesta ordem):
+  1. `20261129120000_permissoes_sequencias_e_padroes.sql` (aplicada no dev em 29/11; vai com a Etapa V).
+  2. `20261130120000_etapa_v_nivel_hora.sql`: Etapa V (nível do valor da hora); aplicada só no dev em 30/11; vai junto com a publicação da Etapa V; ATENÇÃO: exige o código novo do termômetro (`nivel_sugerido` vira número).
 
 ---
 
