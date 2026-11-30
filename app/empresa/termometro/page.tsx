@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { CheckboxField } from "@/components/forms/CheckboxField";
 import { OpcoesGrandes } from "@/components/forms/OpcoesGrandes";
 import { QuantityField } from "@/components/forms/QuantityField";
+import { Aviso } from "@/components/produtos/AvisosPreco";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { CabecalhoPagina } from "@/components/ui/CabecalhoPagina";
@@ -12,9 +13,10 @@ import { Cartao } from "@/components/ui/Cartao";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { LinkBotao } from "@/components/ui/LinkBotao";
 import { Loading } from "@/components/ui/Loading";
-import { formatarNumero } from "@/lib/formatar";
-import { faixaDoNivel } from "@/lib/nivelHora";
-import { PADROES_PRECO, ROTULOS_MARCA, type NivelMarca } from "@/lib/precificacao";
+import { formatarMoeda } from "@/lib/formatar";
+import { faixaDoNivel, NIVEL_HORA_MAXIMO, NIVEL_HORA_MINIMO, valorDoNivel } from "@/lib/nivelHora";
+import { centavos, ErroPrecificacao, ROTULOS_MARCA } from "@/lib/precificacao";
+import { valorHoraDoAtelie } from "@/lib/produtos";
 import {
   calcularTermometro,
   mesAtual,
@@ -28,21 +30,32 @@ import {
   type FaixaClientes,
   type FaixaEspera,
   type RascunhoTermometro,
+  type RespostasTermometro,
 } from "@/lib/termometro";
 import {
   buscarConfiguracoesAtelie,
-  salvarNivelMarca,
+  salvarNivelHora,
   type ConfiguracoesAtelie,
 } from "@/services/atelie.service";
 import {
   buscarTermometroDoMes,
   listarHistorico,
   salvarTermometro,
+  salvarTermometroIniciando,
   type RegistroTermometro,
 } from "@/services/termometro.service";
 
 type Estado = "carregando" | "erro" | "pronto";
 type Mensagem = { tipo: "sucesso" | "erro"; texto: string } | null;
+type RespostaIniciando = "sim" | "nao";
+
+const ID_INICIANDO = "termometro-iniciando";
+const ERRO_INICIANDO = "Responda se você está começando a vender agora.";
+
+const OPCOES_INICIANDO: { valor: RespostaIniciando; rotulo: string }[] = [
+  { valor: "sim", rotulo: "Sim" },
+  { valor: "nao", rotulo: "Não" },
+];
 
 const RASCUNHO_VAZIO: RascunhoTermometro = {
   seguidores: null,
@@ -70,14 +83,18 @@ const OPCOES_CLIENTES_TELA = OPCOES_CLIENTES.map((valor) => ({
   rotulo: TEXTOS_CLIENTES[valor],
 }));
 
-/** "×1,0", "×1,2", "×2,0". */
-function textoFator(fator: number): string {
-  return `×${formatarNumero(fator, 2, 1)}`;
-}
-
-/** Fator mostrado para o nível sugerido (Referência: 2 ou mais). */
-function textoFatorSugerido(nivel: NivelMarca): string {
-  return nivel === "referencia" ? "×2 ou mais" : textoFator(PADROES_PRECO.marca[nivel]);
+/**
+ * Valor da hora com o nível dado, no modo "nivel" (nível + despesas fixas ÷
+ * horas): o mesmo número que o produto usa. Erro do motor (ex.: horas não
+ * informadas em Dados do ateliê) → só o valor do nível, sem quebrar a tela.
+ */
+function valorHoraComNivel(config: ConfiguracoesAtelie, nivel: number): number {
+  try {
+    return valorHoraDoAtelie({ ...config, modo_hora: "nivel", nivel_hora: nivel });
+  } catch (erro) {
+    if (erro instanceof ErroPrecificacao) return valorDoNivel(nivel);
+    throw erro;
+  }
 }
 
 function rascunhoDoRegistro(r: RegistroTermometro): RascunhoTermometro {
@@ -108,7 +125,10 @@ function TextoAviso({ mensagem }: { mensagem: Mensagem }) {
   );
 }
 
-/** Termômetro da marca (Etapa 11): sugere o nível; a artesã decide se muda. */
+/**
+ * Termômetro da marca (Etapa 11; Etapa V): sugere o nível do valor da hora
+ * (1 a 20); a artesã decide se muda.
+ */
 export default function TermometroPage() {
   const [estado, setEstado] = useState<Estado>("carregando");
   const [tentativa, setTentativa] = useState(0);
@@ -116,6 +136,10 @@ export default function TermometroPage() {
   const [registro, setRegistro] = useState<RegistroTermometro | null>(null);
   const [historico, setHistorico] = useState<RegistroTermometro[]>([]);
 
+  /* "Você está começando a vender agora?": null = ainda sem resposta. */
+  const [iniciando, setIniciando] = useState<boolean | null>(null);
+  const [erroIniciando, setErroIniciando] = useState<string | undefined>(undefined);
+  /* O rascunho das 5 perguntas fica guardado mesmo com "Sim". */
   const [rascunho, setRascunho] = useState<RascunhoTermometro>(RASCUNHO_VAZIO);
   const [erros, setErros] = useState<ErrosTermometro>({});
   /* Qual botão está salvando (para o "carregando" ficar só nele). */
@@ -135,6 +159,7 @@ export default function TermometroPage() {
         setConfig(c);
         setRegistro(doMes);
         setHistorico(lista);
+        setIniciando(doMes ? doMes.iniciando : null);
         setRascunho(doMes ? rascunhoDoRegistro(doMes) : RASCUNHO_VAZIO);
         setEstado("pronto");
       })
@@ -156,62 +181,100 @@ export default function TermometroPage() {
     setMensagem(null);
   }
 
+  function mudarIniciando(valor: RespostaIniciando) {
+    setIniciando(valor === "sim");
+    setErroIniciando(undefined);
+    setMensagem(null);
+  }
+
   const validacao = validarRespostas(rascunho);
   const resultado = validacao.ok ? calcularTermometro(validacao.respostas) : null;
+
+  /* Nível do valor da hora sugerido (ao vivo): "Sim" → nível 1; "Não" e
+     completo → pelos pontos; sem resposta ou incompleto → nenhum. */
+  const nivelSugerido: number | null =
+    iniciando === true
+      ? NIVEL_HORA_MINIMO
+      : iniciando === false && resultado
+        ? resultado.nivelHora
+        : null;
+
+  /* Valor da hora do nível sugerido (com as despesas fixas) e a divisão
+     "nível + despesas"; e o valor da hora do nível que ela usa hoje. */
+  const valorSugerido =
+    nivelSugerido !== null && config !== null ? valorHoraComNivel(config, nivelSugerido) : null;
+  const valorNivelSugerido = nivelSugerido !== null ? valorDoNivel(nivelSugerido) : 0;
+  const despesasPorHora =
+    valorSugerido !== null ? centavos(valorSugerido - valorNivelSugerido) : 0;
+  const valorAtual = config !== null ? valorHoraComNivel(config, config.nivel_hora) : null;
 
   const mesDaTela = registro?.mes ?? mesAtual();
   const anteriores = historico.filter((r) => r.mes !== mesAtual()).slice(0, 6);
 
-  /* K13: com o resultado completo, o nível sugerido (ao vivo) é diferente do atual? */
+  /* V14 (mesmo esquema do K13): o nível sugerido é diferente do atual? */
   const sugeridoDiferente =
-    resultado !== null && config !== null && resultado.nivelSugerido !== config.marca_nivel;
+    nivelSugerido !== null && config !== null && nivelSugerido !== config.nivel_hora;
 
   /**
-   * Salva as respostas do mês e, se pedido, muda a marca para o nível
-   * sugerido (K12: Referência grava ×2,0; ajuste fino só em Dados do ateliê).
-   * Se as respostas falharem, não tenta mudar o nível.
+   * Salva a resposta do mês ("começando agora" ou as 5 perguntas) e, se
+   * pedido, muda o nível do valor da hora para o sugerido. Se as respostas
+   * falharem, não tenta mudar o nível.
    */
-  async function salvar(mudarMarca: boolean) {
+  async function salvar(mudarNivel: boolean) {
     if (salvando) return;
 
-    const v = validarRespostas(rascunho);
-    if (!v.ok) {
-      setErros(v.erros);
-      const primeiro = ORDEM_ERROS.find((campo) => v.erros[campo]);
-      if (primeiro) document.getElementById(ID_CAMPO[primeiro])?.focus();
+    if (iniciando === null) {
+      setErroIniciando(ERRO_INICIANDO);
+      document.getElementById(ID_INICIANDO)?.focus();
       return;
     }
 
+    /* "Não": as 5 perguntas precisam estar completas. "Sim": não são gravadas. */
+    let respostas: RespostasTermometro | null = null;
+    if (!iniciando) {
+      const v = validarRespostas(rascunho);
+      if (!v.ok) {
+        setErros(v.erros);
+        const primeiro = ORDEM_ERROS.find((campo) => v.erros[campo]);
+        if (primeiro) document.getElementById(ID_CAMPO[primeiro])?.focus();
+        return;
+      }
+      respostas = v.respostas;
+    }
+
     setErros({});
-    setSalvando(mudarMarca ? "mudar" : "respostas");
+    setErroIniciando(undefined);
+    setSalvando(mudarNivel ? "mudar" : "respostas");
     setMensagem(null);
 
     try {
       let salvo: RegistroTermometro;
       try {
-        salvo = await salvarTermometro(v.respostas);
+        salvo = respostas
+          ? await salvarTermometro(respostas)
+          : await salvarTermometroIniciando();
         setRegistro(salvo);
       } catch {
         setMensagem({ tipo: "erro", texto: "Não foi possível salvar as respostas. Tente de novo." });
         return;
       }
 
-      if (!mudarMarca) {
+      if (!mudarNivel) {
         setMensagem({ tipo: "sucesso", texto: "Respostas salvas." });
         return;
       }
 
-      const nivel: NivelMarca = faixaDoNivel(salvo.nivel_sugerido);
+      const nivel = salvo.nivel_sugerido;
       try {
-        setConfig(
-          await salvarNivelMarca(
-            nivel,
-            nivel === "referencia" ? PADROES_PRECO.marca.referencia : null
-          )
-        );
+        const atualizado = await salvarNivelHora(nivel);
+        setConfig(atualizado);
         setMensagem({
           tipo: "sucesso",
-          texto: `Respostas salvas e marca mudada para ${ROTULOS_MARCA[nivel]}. Os preços sugeridos dos seus produtos mudaram: confira cada produto.`,
+          /* No modo manual, o nível fica guardado mas não muda o preço. */
+          texto:
+            atualizado.modo_hora === "manual"
+              ? `Respostas salvas e nível mudado para ${nivel}. Seus preços não mudam enquanto você calcular o valor da hora do seu jeito.`
+              : `Respostas salvas e nível mudado para ${nivel}. Os preços sugeridos dos seus produtos mudaram: confira cada produto.`,
         });
       } catch {
         setMensagem({
@@ -234,7 +297,7 @@ export default function TermometroPage() {
 
       <CabecalhoPagina
         titulo="Termômetro da marca"
-        subtitulo="Responda 5 perguntas para descobrir o nível da sua marca. Leva uns 2 minutos."
+        subtitulo="Responda as perguntas para descobrir o nível da sua marca e o valor da sua hora. Leva uns 2 minutos."
       />
 
       {estado === "carregando" && <Loading texto="Carregando..." />}
@@ -252,139 +315,157 @@ export default function TermometroPage() {
         <div className="flex flex-col gap-6">
           <p className="text-lg font-bold text-texto">Respostas de {rotuloMes(mesDaTela)}</p>
 
-          <Cartao titulo="1. Seguidores">
-            <QuantityField
-              id="termometro-seguidores"
-              rotulo="Quantas pessoas seguem o seu trabalho nas redes sociais? Some todas: Instagram, Facebook, TikTok e outras."
-              valor={rascunho.seguidores}
-              aoMudar={(v) => mudar("seguidores", v)}
-              casas={0}
-              erro={erros.seguidores}
-            />
-          </Cartao>
-
-          <Cartao titulo="2. Vendas">
-            <div className="mb-3">
-              <Badge variante="neutro">Você informou</Badge>
-            </div>
-            <QuantityField
-              id="termometro-vendas"
-              rotulo="Quantas peças você vende por mês, em média?"
-              valor={rascunho.vendasMes}
-              aoMudar={(v) => mudar("vendasMes", v)}
-              casas={0}
-              erro={erros.vendasMes}
-            />
-          </Cartao>
-
-          <Cartao titulo="3. Encomendas">
-            <OpcoesGrandes<FaixaEspera>
-              id="termometro-espera"
-              legenda="Quanto tempo as clientes esperam pelas suas encomendas?"
-              name="termometro-espera"
-              opcoes={OPCOES_ESPERA_TELA}
+          <Cartao titulo="Para começar">
+            <OpcoesGrandes<RespostaIniciando>
+              id={ID_INICIANDO}
+              legenda="Você está começando a vender agora?"
+              dica="Ainda não vende ou vende há pouco tempo."
+              name="termometro-iniciando"
+              opcoes={OPCOES_INICIANDO}
               /* "" = nenhuma escolhida ainda (nenhum cartão marcado). */
-              valor={(rascunho.espera ?? "") as FaixaEspera}
-              aoMudar={(v) => mudar("espera", v)}
+              valor={(iniciando === null ? "" : iniciando ? "sim" : "nao") as RespostaIniciando}
+              aoMudar={mudarIniciando}
             />
-            {erros.espera && (
-              <p className="mt-2 text-base font-bold text-perigo">{erros.espera}</p>
+            {erroIniciando && (
+              <p className="mt-2 text-base font-bold text-perigo">{erroIniciando}</p>
             )}
           </Cartao>
 
-          <Cartao titulo="4. Clientes que voltam">
-            <OpcoesGrandes<FaixaClientes>
-              id="termometro-clientes"
-              legenda="Quantas clientes voltam a comprar com você?"
-              name="termometro-clientes"
-              opcoes={OPCOES_CLIENTES_TELA}
-              valor={(rascunho.clientesVoltam ?? "") as FaixaClientes}
-              aoMudar={(v) => mudar("clientesVoltam", v)}
-            />
-            {erros.clientesVoltam && (
-              <p className="mt-2 text-base font-bold text-perigo">{erros.clientesVoltam}</p>
-            )}
-          </Cartao>
+          {/* "Sim" esconde as 5 perguntas; o rascunho delas fica guardado. */}
+          {iniciando !== true && (
+            <>
+              <Cartao titulo="1. Seguidores">
+                <QuantityField
+                  id="termometro-seguidores"
+                  rotulo="Quantas pessoas seguem o seu trabalho nas redes sociais? Some todas: Instagram, Facebook, TikTok e outras."
+                  valor={rascunho.seguidores}
+                  aoMudar={(v) => mudar("seguidores", v)}
+                  casas={0}
+                  erro={erros.seguidores}
+                />
+              </Cartao>
 
-          <Cartao titulo="5. Marque o que já aconteceu com o seu trabalho">
-            <div className="flex flex-col gap-2">
-              <CheckboxField
-                id="termometro-midia"
-                rotulo="Meu trabalho já apareceu em jornal, TV, revista ou site"
-                marcado={rascunho.midia}
-                aoMudar={(v) => mudar("midia", v)}
-              />
-              <CheckboxField
-                id="termometro-feiras"
-                rotulo="Participo de feiras ou exposições"
-                marcado={rascunho.feiras}
-                aoMudar={(v) => mudar("feiras", v)}
-              />
-              <CheckboxField
-                id="termometro-premios"
-                rotulo="Já ganhei prêmio ou concurso"
-                marcado={rascunho.premios}
-                aoMudar={(v) => mudar("premios", v)}
-              />
-              <CheckboxField
-                id="termometro-aulas"
-                rotulo="Dou aulas ou oficinas"
-                marcado={rascunho.aulas}
-                aoMudar={(v) => mudar("aulas", v)}
-              />
-            </div>
-          </Cartao>
+              <Cartao titulo="2. Vendas">
+                <div className="mb-3">
+                  <Badge variante="neutro">Você informou</Badge>
+                </div>
+                <QuantityField
+                  id="termometro-vendas"
+                  rotulo="Quantas peças você vende por mês, em média?"
+                  valor={rascunho.vendasMes}
+                  aoMudar={(v) => mudar("vendasMes", v)}
+                  casas={0}
+                  erro={erros.vendasMes}
+                />
+              </Cartao>
+
+              <Cartao titulo="3. Encomendas">
+                <OpcoesGrandes<FaixaEspera>
+                  id="termometro-espera"
+                  legenda="Quanto tempo as clientes esperam pelas suas encomendas?"
+                  name="termometro-espera"
+                  opcoes={OPCOES_ESPERA_TELA}
+                  /* "" = nenhuma escolhida ainda (nenhum cartão marcado). */
+                  valor={(rascunho.espera ?? "") as FaixaEspera}
+                  aoMudar={(v) => mudar("espera", v)}
+                />
+                {erros.espera && (
+                  <p className="mt-2 text-base font-bold text-perigo">{erros.espera}</p>
+                )}
+              </Cartao>
+
+              <Cartao titulo="4. Clientes que voltam">
+                <OpcoesGrandes<FaixaClientes>
+                  id="termometro-clientes"
+                  legenda="Quantas clientes voltam a comprar com você?"
+                  name="termometro-clientes"
+                  opcoes={OPCOES_CLIENTES_TELA}
+                  valor={(rascunho.clientesVoltam ?? "") as FaixaClientes}
+                  aoMudar={(v) => mudar("clientesVoltam", v)}
+                />
+                {erros.clientesVoltam && (
+                  <p className="mt-2 text-base font-bold text-perigo">{erros.clientesVoltam}</p>
+                )}
+              </Cartao>
+
+              <Cartao titulo="5. Marque o que já aconteceu com o seu trabalho">
+                <div className="flex flex-col gap-2">
+                  <CheckboxField
+                    id="termometro-midia"
+                    rotulo="Meu trabalho já apareceu em jornal, TV, revista ou site"
+                    marcado={rascunho.midia}
+                    aoMudar={(v) => mudar("midia", v)}
+                  />
+                  <CheckboxField
+                    id="termometro-feiras"
+                    rotulo="Participo de feiras ou exposições"
+                    marcado={rascunho.feiras}
+                    aoMudar={(v) => mudar("feiras", v)}
+                  />
+                  <CheckboxField
+                    id="termometro-premios"
+                    rotulo="Já ganhei prêmio ou concurso"
+                    marcado={rascunho.premios}
+                    aoMudar={(v) => mudar("premios", v)}
+                  />
+                  <CheckboxField
+                    id="termometro-aulas"
+                    rotulo="Dou aulas ou oficinas"
+                    marcado={rascunho.aulas}
+                    aoMudar={(v) => mudar("aulas", v)}
+                  />
+                </div>
+              </Cartao>
+            </>
+          )}
 
           <Cartao titulo="Resultado">
             <div className="flex flex-col gap-4 text-lg text-texto">
-              {resultado ? (
-                <>
-                  <p className="text-xl font-bold">
-                    Você somou {resultado.total} de 15 pontos.
-                  </p>
-                  <dl className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
-                    {(
-                      [
-                        ["Seguidores", resultado.pontos.seguidores],
-                        ["Vendas", resultado.pontos.vendas],
-                        ["Espera", resultado.pontos.espera],
-                        ["Clientes que voltam", resultado.pontos.clientes],
-                        ["Presença", resultado.pontos.presenca],
-                      ] as const
-                    ).map(([rotulo, pontos]) => (
-                      <div key={rotulo} className="flex justify-between gap-4 border-b border-borda py-2">
-                        <dt>{rotulo}</dt>
-                        <dd className="font-bold">
-                          {pontos} {pontos === 1 ? "ponto" : "pontos"}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                  <p className="rounded-2xl bg-destaque-suave px-4 py-3 text-destaque-escuro">
-                    Nível sugerido:{" "}
-                    <strong>
-                      {ROTULOS_MARCA[resultado.nivelSugerido]} (
-                      {textoFatorSugerido(resultado.nivelSugerido)})
+              {nivelSugerido !== null && valorSugerido !== null ? (
+                <div className="rounded-2xl bg-destaque-suave px-4 py-4 text-destaque-escuro">
+                  <p className="text-xl">
+                    O valor da sua hora é{" "}
+                    <strong className="text-[28px] leading-tight">
+                      {formatarMoeda(valorSugerido)}
                     </strong>
                   </p>
-                </>
+                  {despesasPorHora > 0 && (
+                    <p className="mt-1 text-base">
+                      {formatarMoeda(valorNivelSugerido)} do seu nível +{" "}
+                      {formatarMoeda(despesasPorHora)} das suas despesas fixas.
+                    </p>
+                  )}
+                  <p className="mt-2 text-lg font-bold">
+                    Nível {nivelSugerido} de {NIVEL_HORA_MAXIMO} ·{" "}
+                    {ROTULOS_MARCA[faixaDoNivel(nivelSugerido)]}
+                  </p>
+                </div>
               ) : (
-                <p className="text-texto-suave">Responda todas as perguntas para ver o resultado.</p>
+                <p className="text-texto-suave">
+                  Responda todas as perguntas para ver o valor da sua hora.
+                </p>
               )}
 
-              <p>
-                Seu nível hoje:{" "}
-                <strong>
-                  {ROTULOS_MARCA[config.marca_nivel]} ({textoFator(config.marca_fator)})
-                </strong>
-              </p>
+              {nivelSugerido !== null && sugeridoDiferente && valorAtual !== null && (
+                <p>
+                  Hoje você usa o nível {config.nivel_hora} ({formatarMoeda(valorAtual)} por
+                  hora).
+                </p>
+              )}
 
-              {resultado && !sugeridoDiferente && (
-                <p>A sugestão é igual ao seu nível de hoje.</p>
+              {config.modo_hora === "manual" && (
+                <Aviso>
+                  Hoje você calcula o valor da sua hora do seu jeito, em Dados do ateliê. O nível
+                  fica guardado e passa a valer quando você voltar a usar o nível.
+                </Aviso>
+              )}
+
+              {nivelSugerido !== null && !sugeridoDiferente && (
+                <p>É o mesmo nível que você já usa.</p>
               )}
 
               <div className="flex flex-col items-start gap-3">
-                {resultado && sugeridoDiferente ? (
+                {nivelSugerido !== null && valorSugerido !== null && sugeridoDiferente ? (
                   <>
                     <Button
                       icone="sucesso"
@@ -393,8 +474,8 @@ export default function TermometroPage() {
                       onClick={() => salvar(true)}
                       className="w-full sm:w-auto"
                     >
-                      Salvar e mudar minha marca para {ROTULOS_MARCA[resultado.nivelSugerido]} (
-                      {textoFator(PADROES_PRECO.marca[resultado.nivelSugerido])})
+                      Salvar e mudar meu nível para {nivelSugerido} (
+                      {formatarMoeda(valorSugerido)} por hora)
                     </Button>
                     <Button
                       variante="secundario"
@@ -429,8 +510,16 @@ export default function TermometroPage() {
               <ul className="flex flex-col gap-2 text-lg">
                 {anteriores.map((r) => (
                   <li key={r.mes} className="border-b border-borda py-2 last:border-b-0">
-                    {rotuloMes(r.mes)} — {r.pontos} {r.pontos === 1 ? "ponto" : "pontos"} —{" "}
-                    {ROTULOS_MARCA[faixaDoNivel(r.nivel_sugerido)]}
+                    {r.iniciando ? (
+                      <>
+                        {rotuloMes(r.mes)} — Começando a vender — nível {r.nivel_sugerido}
+                      </>
+                    ) : (
+                      <>
+                        {rotuloMes(r.mes)} — nível {r.nivel_sugerido} (
+                        {ROTULOS_MARCA[faixaDoNivel(r.nivel_sugerido)]})
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>

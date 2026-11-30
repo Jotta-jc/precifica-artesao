@@ -46,7 +46,7 @@ export function LembreteTermometro() {
       <p className="mb-4 text-lg text-texto">
         {situacao.jaRespondeu
           ? "Novo mês: responda o termômetro da marca para ver se o seu nível mudou."
-          : "Descubra o nível da sua marca em 5 perguntas."}
+          : "Descubra o nível da sua marca e o valor da sua hora."}
       </p>
       <LinkBotao href="/empresa/termometro" icone="avancar">
         Responder o termômetro
