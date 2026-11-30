@@ -1,6 +1,5 @@
 import { caminhoLogoValido } from "@/lib/imagens";
 import { nivelHoraValido, type ModoHora } from "@/lib/nivelHora";
-import { calcularValorHora, type NivelMarca } from "@/lib/precificacao";
 import { createClient } from "@/lib/supabase/client";
 
 /* Configurações do ateliê (tabela business_metrics, uma linha por usuária).
@@ -19,8 +18,6 @@ export interface ConfiguracoesAtelie {
   taxas_venda: number;
   margem_minima: number;
   margem_ideal: number;
-  marca_nivel: NivelMarca;
-  marca_fator: number;
   /** Nível do valor da hora, 1 a 20 (Etapa V, migration 20261130120000). */
   nivel_hora: number;
   /** "nivel" (padrão) ou "manual" (fórmula antiga, com a meta). */
@@ -30,16 +27,10 @@ export interface ConfiguracoesAtelie {
   logo: string | null;
 }
 
+/* marca_nivel, marca_fator, valor_hora e nivel_marca continuam no banco até
+   a limpeza I2, mas não são mais lidos nem gravados (Etapa V, V13). */
 const COLUNAS =
-  "nome_empresa, meta_faturamento, custos_fixos_mensais, dias_trabalhados, horas_por_dia, taxas_venda, margem_minima, margem_ideal, marca_nivel, marca_fator, nivel_hora, modo_hora, logo";
-
-/** Nível antigo (1 a 4), ainda lido pelas telas antigas de preço. */
-const NIVEL_MARCA_ANTIGO: Record<NivelMarca, number> = {
-  comecando: 1,
-  regional: 2,
-  reconhecida: 3,
-  referencia: 4,
-};
+  "nome_empresa, meta_faturamento, custos_fixos_mensais, dias_trabalhados, horas_por_dia, taxas_venda, margem_minima, margem_ideal, nivel_hora, modo_hora, logo";
 
 async function usuariaLogada() {
   const {
@@ -63,8 +54,6 @@ function normalizar(linha: Record<string, unknown>): ConfiguracoesAtelie {
     taxas_venda: Number(linha.taxas_venda ?? 0),
     margem_minima: Number(linha.margem_minima ?? 0),
     margem_ideal: Number(linha.margem_ideal ?? 0),
-    marca_nivel: (linha.marca_nivel as NivelMarca) ?? "comecando",
-    marca_fator: Number(linha.marca_fator ?? 1),
     /* Valor estranho (vazio, fora de 1 a 20) → nível 1 e modo "nivel". */
     nivel_hora: nivelHoraValido(Number(linha.nivel_hora)) ? Number(linha.nivel_hora) : 1,
     modo_hora: linha.modo_hora === "manual" ? "manual" : "nivel",
@@ -98,22 +87,17 @@ export async function buscarConfiguracoesAtelie(): Promise<ConfiguracoesAtelie> 
 }
 
 /**
- * Grava as configurações. Por compatibilidade com as telas antigas, grava
- * também valor_hora (calculado pelo motor) e nivel_marca (1 a 4).
- * Erros do motor (ErroPrecificacao) também são lançados.
+ * Grava as configurações, inclusive o nível e o modo do valor da hora
+ * (Etapa V). Não grava mais marca_nivel, marca_fator, valor_hora nem
+ * nivel_marca (V13). Nível inválido é recusado antes de ir ao banco.
  */
 export async function salvarConfiguracoesAtelie(
-  /* Sem o logo: esta função nunca o grava (só fotos.service.ts).
-     Sem nivel_hora e modo_hora: a gravação deles entra na Etapa Vc. */
-  dados: Omit<ConfiguracoesAtelie, "logo" | "nivel_hora" | "modo_hora">
+  /* Sem o logo: esta função nunca o grava (só fotos.service.ts). */
+  dados: Omit<ConfiguracoesAtelie, "logo">
 ): Promise<void> {
-  const user = await usuariaLogada();
+  if (!nivelHoraValido(dados.nivel_hora)) throw new RangeError("O nível vai de 1 a 20.");
 
-  const valorHora = calcularValorHora({
-    metaMensal: dados.meta_faturamento,
-    custosFixosMensais: dados.custos_fixos_mensais,
-    horasPorMes: dados.dias_trabalhados * dados.horas_por_dia,
-  });
+  const user = await usuariaLogada();
 
   const { data, error } = await supabase
     .from("business_metrics")
@@ -126,12 +110,8 @@ export async function salvarConfiguracoesAtelie(
       taxas_venda: dados.taxas_venda,
       margem_minima: dados.margem_minima,
       margem_ideal: dados.margem_ideal,
-      marca_nivel: dados.marca_nivel,
-      marca_fator: dados.marca_fator,
-
-      /* Colunas antigas, lidas por Preço do produto, Cálculo rápido e Produtos. */
-      valor_hora: valorHora,
-      nivel_marca: NIVEL_MARCA_ANTIGO[dados.marca_nivel],
+      nivel_hora: dados.nivel_hora,
+      modo_hora: dados.modo_hora === "manual" ? "manual" : "nivel",
     })
     .eq("user_id", user.id)
     .select("user_id")

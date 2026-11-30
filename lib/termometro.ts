@@ -1,10 +1,10 @@
-/* Termômetro da marca (Jornada 2, Etapa 11; decisões K1–K11 e I7).
-   Funções puras: sem banco e sem React. O termômetro só SUGERE o nível;
-   o motor continua usando marca_nivel e marca_fator do ateliê. */
+/* Termômetro da marca (Jornada 2, Etapa 11; decisões K1–K11 e I7; Etapa V).
+   Funções puras: sem banco e sem React. O termômetro só SUGERE o nível do
+   valor da hora (1 a 20); o preço usa o nivel_hora gravado no ateliê. */
 
 /* Caminho relativo de propósito: o Vitest roda sem o atalho "@/". */
 import { faixaDoNivel, nivelHoraPorPontos } from "./nivelHora";
-import { PADROES_PRECO, type NivelMarca } from "./precificacao";
+import type { NivelMarca } from "./precificacao";
 
 // ---------------------------------------------------------------------
 // Tipos
@@ -86,14 +86,6 @@ export const TEXTOS_CLIENTES: Record<FaixaClientes, string> = {
   "10_24": "Algumas (1 ou 2 em cada 10)",
   "25_49": "Muitas (de 3 a 4 em cada 10)",
   "50_mais": "Metade ou mais",
-};
-
-/** Explicação de cada nível da marca (usada em Dados do ateliê e no termômetro). */
-export const EXPLICACAO_MARCA: Record<NivelMarca, string> = {
-  comecando: "Você está começando a vender ou ainda é pouco conhecida.",
-  regional: "Clientes da sua cidade já conhecem e indicam o seu trabalho.",
-  reconhecida: "Seu nome atrai clientes de outros lugares e tem procura constante.",
-  referencia: "Você é referência no seu tipo de peça: ensina, expõe ou recebe prêmios.",
 };
 
 // ---------------------------------------------------------------------
@@ -225,14 +217,6 @@ export function validarRespostas(
       aulas: r.aulas,
     },
   };
-}
-
-/** Regra do fator da marca (Dados do ateliê): Referência pede fator 2 ou mais. */
-export function erroFatorMarca(nivel: NivelMarca, fator: number | null): string | null {
-  if (nivel === "referencia" && (fator ?? 0) < PADROES_PRECO.marca.referencia) {
-    return "Para Referência, o fator precisa ser 2 ou mais.";
-  }
-  return null;
 }
 
 // ---------------------------------------------------------------------

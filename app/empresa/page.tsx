@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { CartaoFoto } from "@/components/fotos/CartaoFoto";
 import { MoneyField } from "@/components/forms/MoneyField";
 import { QuantityField } from "@/components/forms/QuantityField";
+import { SelectField } from "@/components/forms/SelectField";
 import { TextField } from "@/components/forms/TextField";
 import { useAvisos } from "@/components/ui/Avisos";
 import { Button } from "@/components/ui/Button";
@@ -17,15 +18,20 @@ import { LinkBotao } from "@/components/ui/LinkBotao";
 import { Loading } from "@/components/ui/Loading";
 import { formatarMoeda, formatarNumero } from "@/lib/formatar";
 import {
+  faixaDoNivel,
+  nivelHoraValido,
+  TABELA_NIVEIS_HORA,
+  valorDoNivel,
+  type ModoHora,
+} from "@/lib/nivelHora";
+import {
   calcularPrecos,
-  calcularValorHora,
   ErroPrecificacao,
   PADROES_PRECO,
   ROTULOS_MARCA,
-  type NivelMarca,
 } from "@/lib/precificacao";
+import { valorHoraDoAtelie } from "@/lib/produtos";
 import { createClient } from "@/lib/supabase/client";
-import { erroFatorMarca, EXPLICACAO_MARCA } from "@/lib/termometro";
 import {
   buscarConfiguracoesAtelie,
   salvarConfiguracoesAtelie,
@@ -34,7 +40,11 @@ import { enviarLogo, mensagemErroFoto, removerLogo } from "@/services/fotos.serv
 
 type Estado = "carregando" | "erro" | "pronto";
 
-const NIVEIS_MARCA: NivelMarca[] = ["comecando", "regional", "reconhecida", "referencia"];
+/* Os 20 níveis para o campo "Seu nível": "Nível 10 — R$ 24,93 por hora (Conhecida na região)". */
+const OPCOES_NIVEL = TABELA_NIVEIS_HORA.map(({ nivel, valor }) => ({
+  valor: String(nivel),
+  rotulo: `Nível ${nivel} — ${formatarMoeda(valor)} por hora (${ROTULOS_MARCA[faixaDoNivel(nivel)]})`,
+}));
 
 /* Percentuais: na tela a artesã vê e digita 15; no banco fica 0.15. */
 function paraPercentual(fracao: number): number {
@@ -43,11 +53,6 @@ function paraPercentual(fracao: number): number {
 
 function paraFracao(percentual: number): number {
   return percentual / 100;
-}
-
-/** "×1,0", "×1,2", "×2,0". */
-function textoFator(fator: number): string {
-  return `×${formatarNumero(fator, 2, 1)}`;
 }
 
 /** Mensagem do motor, se o erro for dele. */
@@ -65,8 +70,8 @@ function retrato(v: {
   taxas: number | null;
   margemMinima: number | null;
   margemIdeal: number | null;
-  marcaNivel: NivelMarca;
-  marcaFator: number | null;
+  nivelHora: number | null;
+  modoHora: ModoHora;
 }): string {
   return JSON.stringify([
     v.nome,
@@ -77,8 +82,8 @@ function retrato(v: {
     v.taxas,
     v.margemMinima,
     v.margemIdeal,
-    v.marcaNivel,
-    v.marcaFator,
+    v.nivelHora,
+    v.modoHora,
   ]);
 }
 
@@ -99,8 +104,9 @@ export default function DadosAtelie() {
   const [taxas, setTaxas] = useState<number | null>(null);
   const [margemMinima, setMargemMinima] = useState<number | null>(null);
   const [margemIdeal, setMargemIdeal] = useState<number | null>(null);
-  const [marcaNivel, setMarcaNivel] = useState<NivelMarca>("comecando");
-  const [marcaFator, setMarcaFator] = useState<number | null>(1);
+  /* Etapa V: nível do valor da hora (1 a 20; null = nenhum escolhido) e modo. */
+  const [nivelHora, setNivelHora] = useState<number | null>(1);
+  const [modoHora, setModoHora] = useState<ModoHora>("nivel");
 
   /* Retrato dos últimos valores carregados ou salvos (null = ainda carregando). */
   const [retratoSalvo, setRetratoSalvo] = useState<string | null>(null);
@@ -128,8 +134,8 @@ export default function DadosAtelie() {
         setTaxas(paraPercentual(c.taxas_venda));
         setMargemMinima(paraPercentual(c.margem_minima));
         setMargemIdeal(paraPercentual(c.margem_ideal));
-        setMarcaNivel(c.marca_nivel);
-        setMarcaFator(c.marca_fator);
+        setNivelHora(c.nivel_hora);
+        setModoHora(c.modo_hora);
         setLogo(c.logo);
         setNomeSalvo(c.nome_empresa ?? "");
         setRetratoSalvo(
@@ -142,8 +148,8 @@ export default function DadosAtelie() {
             taxas: paraPercentual(c.taxas_venda),
             margemMinima: paraPercentual(c.margem_minima),
             margemIdeal: paraPercentual(c.margem_ideal),
-            marcaNivel: c.marca_nivel,
-            marcaFator: c.marca_fator,
+            nivelHora: c.nivel_hora,
+            modoHora: c.modo_hora,
           })
         );
         setEstado("pronto");
@@ -181,34 +187,53 @@ export default function DadosAtelie() {
     taxas,
     margemMinima,
     margemIdeal,
-    marcaNivel,
-    marcaFator,
+    nivelHora,
+    modoHora,
   });
   const temAlteracoes = retratoSalvo !== null && retratoAtual !== retratoSalvo;
 
   /* ---------------- Valor da hora, ao vivo (só pelo motor) ---------------- */
 
   const horasMes = (dias ?? 0) * (horasDia ?? 0);
+  /* Nível válido para a conta; sem nível escolhido, a conta usa o 1. */
+  const nivelParaConta = nivelHora !== null && nivelHoraValido(nivelHora) ? nivelHora : 1;
+
+  /** Ateliê com os valores digitados, para o motor (valorHoraDoAtelie). */
+  function atelieDaTela() {
+    return {
+      modo_hora: modoHora,
+      nivel_hora: nivelParaConta,
+      meta_faturamento: meta ?? 0,
+      custos_fixos_mensais: custosFixos ?? 0,
+      dias_trabalhados: dias ?? 0,
+      horas_por_dia: horasDia ?? 0,
+    };
+  }
 
   let valorHora: number | null = null;
   let erroValorHora: string | null = null;
 
   try {
-    valorHora = calcularValorHora({
-      metaMensal: meta ?? 0,
-      custosFixosMensais: custosFixos ?? 0,
-      horasPorMes: horasMes,
-    });
+    valorHora = valorHoraDoAtelie(atelieDaTela());
   } catch (erro) {
     erroValorHora = mensagemDoMotor(erro) ?? "Confira os números digitados.";
   }
 
-  /* ---------------- Marca ---------------- */
+  /* Modo "nivel": a conta mostra o valor do nível + a parte das despesas. */
+  const valorNivel = valorDoNivel(nivelParaConta);
 
-  function escolherMarca(nivel: NivelMarca) {
-    setMarcaNivel(nivel);
-    setMarcaFator(PADROES_PRECO.marca[nivel]);
-    limparErro("marcaFator");
+  /* ---------------- Nível e modo ---------------- */
+
+  function escolherNivel(valor: string) {
+    const numero = Number(valor);
+    setNivelHora(valor !== "" && nivelHoraValido(numero) ? numero : null);
+    limparErro("nivelHora");
+  }
+
+  /** Troca o modo só na tela; grava ao salvar. A meta guardada não muda. */
+  function mudarModo(modo: ModoHora) {
+    setModoHora(modo);
+    setErros((e) => ({ ...e, meta: "", nivelHora: "" }));
   }
 
   /* Só os dois lucros (20 e 30); as taxas são da artesã. */
@@ -223,7 +248,11 @@ export default function DadosAtelie() {
   function validar(): Record<string, string> {
     const novos: Record<string, string> = {};
 
-    if (meta === null) novos.meta = "Digite quanto você quer ganhar por mês, como 3.000,00.";
+    /* Modo "nivel": nível obrigatório. Modo "manual": meta obrigatória. */
+    if (modoHora === "nivel" && (nivelHora === null || !nivelHoraValido(nivelHora)))
+      novos.nivelHora = "Escolha o seu nível.";
+    if (modoHora === "manual" && meta === null)
+      novos.meta = "Digite quanto você quer ganhar por mês, como 3.000,00.";
     if (dias === null || dias <= 0) novos.dias = "Digite quantos dias você trabalha no mês.";
     if (horasDia === null || horasDia <= 0)
       novos.horasDia = "Digite quantas horas você trabalha por dia.";
@@ -231,31 +260,23 @@ export default function DadosAtelie() {
     if (margemMinima === null) novos.margemMinima = "Digite o lucro mínimo, como 20.";
     if (margemIdeal === null) novos.margemIdeal = "Digite o lucro ideal, como 30.";
 
-    const fator = marcaFator ?? 0;
-    const erroFator = erroFatorMarca(marcaNivel, marcaFator);
-    if (erroFator) novos.marcaFator = erroFator;
-
     /* Mesmas regras e mensagens do motor de preço. */
     if (!novos.dias && !novos.horasDia) {
       try {
-        calcularValorHora({
-          metaMensal: meta ?? 0,
-          custosFixosMensais: custosFixos ?? 0,
-          horasPorMes: horasMes,
-        });
+        valorHoraDoAtelie(atelieDaTela());
       } catch (erro) {
         novos.horasDia = mensagemDoMotor(erro) ?? "Confira as horas de trabalho.";
       }
     }
 
-    if (taxas !== null && margemMinima !== null && margemIdeal !== null && !novos.marcaFator) {
+    if (taxas !== null && margemMinima !== null && margemIdeal !== null) {
       try {
         calcularPrecos({
           custoTotal: 0,
           taxasVenda: paraFracao(taxas),
           margemMinima: paraFracao(margemMinima),
           margemIdeal: paraFracao(margemIdeal),
-          fatorMarca: fator,
+          fatorMarca: 1,
           fatorExclusividade: 1,
         });
       } catch (erro) {
@@ -263,7 +284,6 @@ export default function DadosAtelie() {
         const codigo = erro instanceof ErroPrecificacao ? erro.codigo : null;
 
         if (codigo === "MARGENS_INVERTIDAS") novos.margemMinima = mensagem;
-        else if (codigo === "FATOR_INVALIDO") novos.marcaFator = mensagem;
         else novos.margemIdeal = mensagem;
       }
     }
@@ -279,7 +299,8 @@ export default function DadosAtelie() {
     const novos = validar();
     setErros(novos);
 
-    const ordem = ["meta", "dias", "horasDia", "taxas", "margemMinima", "margemIdeal", "marcaFator"];
+    /* Mesma ordem dos campos na tela (nível ou meta, conforme o modo). */
+    const ordem = ["nivelHora", "meta", "dias", "horasDia", "taxas", "margemMinima", "margemIdeal"];
     const primeiro = ordem.find((campo) => novos[campo]);
 
     if (primeiro) {
@@ -308,8 +329,8 @@ export default function DadosAtelie() {
         taxas_venda: paraFracao(taxas ?? 0),
         margem_minima: paraFracao(margemMinima ?? 0),
         margem_ideal: paraFracao(margemIdeal ?? 0),
-        marca_nivel: marcaNivel,
-        marca_fator: marcaFator ?? PADROES_PRECO.marca[marcaNivel],
+        nivel_hora: nivelParaConta,
+        modo_hora: modoHora,
       });
 
       setRetratoSalvo(retratoAtual);
@@ -406,19 +427,56 @@ export default function DadosAtelie() {
               Aqui calculamos quanto vale 1 hora do seu trabalho. Esse valor é o seu salário dentro
               do preço de cada peça.
             </p>
+
+            {/* Modo "nivel" (padrão): o nível escolhido dá o valor da hora. */}
+            {modoHora === "nivel" && (
+              <div className="mb-6 flex flex-col items-start gap-3">
+                <div className="w-full">
+                  <SelectField
+                    id="atelie-nivelHora"
+                    rotulo="Seu nível"
+                    valor={nivelHora !== null ? String(nivelHora) : ""}
+                    aoMudar={escolherNivel}
+                    opcoes={OPCOES_NIVEL}
+                    textoVazio="Escolha o seu nível"
+                    obrigatorio
+                    dica="Não sabe qual escolher? O termômetro da marca sugere o seu nível."
+                    erro={erros.nivelHora || undefined}
+                  />
+                </div>
+                <LinkBotao
+                  href="/empresa/termometro"
+                  variante="secundario"
+                  /* Com alterações não salvas, pergunta antes de sair. */
+                  onClick={sairPara("/empresa/termometro")}
+                >
+                  Responder o termômetro
+                </LinkBotao>
+              </div>
+            )}
+
+            {/* Modo "manual": a fórmula antiga, com a meta. */}
+            {modoHora === "manual" && (
+              <p className="mb-4 text-lg text-texto">
+                Você está calculando o valor da sua hora do seu jeito. O nível fica guardado.
+              </p>
+            )}
+
             <div className="grid gap-6 md:grid-cols-2">
-              <MoneyField
-                id="atelie-meta"
-                rotulo="Quanto você quer ganhar por mês"
-                valor={meta}
-                aoMudar={(v) => {
-                  setMeta(v);
-                  limparErro("meta");
-                }}
-                obrigatorio
-                dica="Seja realista: comece com um valor que você consegue alcançar com as horas que tem, por exemplo de R$ 1.500 a R$ 3.000 por mês. Depois que as vendas crescerem, você aumenta."
-                erro={erros.meta || undefined}
-              />
+              {modoHora === "manual" && (
+                <MoneyField
+                  id="atelie-meta"
+                  rotulo="Quanto você quer ganhar por mês"
+                  valor={meta}
+                  aoMudar={(v) => {
+                    setMeta(v);
+                    limparErro("meta");
+                  }}
+                  obrigatorio
+                  dica="Seja realista: comece com um valor que você consegue alcançar com as horas que tem, por exemplo de R$ 1.500 a R$ 3.000 por mês. Depois que as vendas crescerem, você aumenta."
+                  erro={erros.meta || undefined}
+                />
+              )}
               <MoneyField
                 id="atelie-custosFixos"
                 rotulo="Despesas fixas do mês"
@@ -468,15 +526,35 @@ export default function DadosAtelie() {
                         {formatarMoeda(valorHora)}
                       </strong>
                     </p>
-                    <p className="mt-1 text-lg">
-                      ({formatarMoeda(meta ?? 0)} + {formatarMoeda(custosFixos ?? 0)}) ÷{" "}
-                      {formatarNumero(horasMes, 1)} horas
-                    </p>
+                    {modoHora === "manual" ? (
+                      <p className="mt-1 text-lg">
+                        ({formatarMoeda(meta ?? 0)} + {formatarMoeda(custosFixos ?? 0)}) ÷{" "}
+                        {formatarNumero(horasMes, 1)} horas
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-lg">
+                        ({formatarMoeda(valorNivel)} do seu nível +{" "}
+                        {formatarMoeda(custosFixos ?? 0)} de despesas ÷{" "}
+                        {formatarNumero(horasMes, 1)} horas)
+                      </p>
+                    )}
                   </>
                 ) : (
                   <p className="text-lg">{erroValorHora}</p>
                 )}
               </div>
+            </div>
+
+            <div className="mt-6">
+              {modoHora === "nivel" ? (
+                <Button variante="secundario" onClick={() => mudarModo("manual")}>
+                  Quero calcular eu mesma o valor da minha mão de obra
+                </Button>
+              ) : (
+                <Button variante="secundario" onClick={() => mudarModo("nivel")}>
+                  Voltar a usar o nível
+                </Button>
+              )}
             </div>
           </Cartao>
 
@@ -547,87 +625,6 @@ export default function DadosAtelie() {
               <Button variante="secundario" onClick={usarSugeridos}>
                 Usar valores sugeridos
               </Button>
-            </div>
-          </Cartao>
-
-          {/* e) Sua marca */}
-          <Cartao titulo="Sua marca">
-            <p className="mb-4 text-lg text-texto-suave">
-              Marcas mais conhecidas podem cobrar mais pelo mesmo trabalho. Isso muda só o preço
-              sugerido.
-            </p>
-            <fieldset>
-              <legend className="mb-4 text-lg text-texto-suave">
-                Escolha o nível que mais combina com o seu ateliê hoje.
-              </legend>
-
-              <div className="grid gap-3 md:grid-cols-2">
-                {NIVEIS_MARCA.map((nivel) => {
-                  const escolhido = marcaNivel === nivel;
-
-                  return (
-                    <label
-                      key={nivel}
-                      className={`flex min-h-[88px] cursor-pointer items-start gap-3 rounded-2xl border-2 p-4 focus-within:ring-[3px] focus-within:ring-destaque ${
-                        escolhido
-                          ? "border-destaque bg-destaque-suave"
-                          : "border-borda-campo bg-cartao hover:bg-fundo"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="marca"
-                        value={nivel}
-                        checked={escolhido}
-                        onChange={() => escolherMarca(nivel)}
-                        className="mt-1 h-6 w-6 shrink-0 accent-destaque focus:outline-none"
-                      />
-                      <span className="flex flex-col gap-1">
-                        <span className="text-lg font-bold text-texto">
-                          {ROTULOS_MARCA[nivel]}{" "}
-                          <span className="text-destaque-escuro">
-                            {textoFator(PADROES_PRECO.marca[nivel])}
-                          </span>
-                        </span>
-                        <span className="text-base text-texto-suave">
-                          {EXPLICACAO_MARCA[nivel]}
-                        </span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-
-            {marcaNivel === "referencia" && (
-              <div className="mt-6 max-w-xs">
-                <QuantityField
-                  id="atelie-marcaFator"
-                  rotulo="Fator da sua marca"
-                  valor={marcaFator}
-                  aoMudar={(v) => {
-                    setMarcaFator(v);
-                    limparErro("marcaFator");
-                  }}
-                  casas={2}
-                  dica="Mínimo 2. Ex.: 2,5 deixa o preço sugerido 2,5 vezes o preço justo."
-                  erro={erros.marcaFator || undefined}
-                />
-              </div>
-            )}
-
-            <div className="mt-6 flex flex-col items-start gap-3">
-              <p className="text-lg text-texto-suave">
-                Não sabe qual nível escolher? Responda o termômetro da marca: são 5 perguntas.
-              </p>
-              <LinkBotao
-                href="/empresa/termometro"
-                variante="secundario"
-                /* Com alterações não salvas, pergunta antes de sair. */
-                onClick={sairPara("/empresa/termometro")}
-              >
-                Responder o termômetro
-              </LinkBotao>
             </div>
           </Cartao>
 

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { faixaDoNivel, nivelHoraPorPontos } from "./nivelHora";
 import {
   calcularTermometro,
-  erroFatorMarca,
   mesAtual,
   nivelPorPontos,
   pontosClientes,
@@ -202,22 +201,6 @@ describe("validarRespostas", () => {
       ok: false,
       erros: { espera: "Escolha uma opção.", clientesVoltam: "Escolha uma opção." },
     });
-  });
-});
-
-describe("erroFatorMarca (mesma regra de Dados do ateliê)", () => {
-  it("Referência com 1,9 → erro", () => {
-    expect(erroFatorMarca("referencia", 1.9)).toBe(
-      "Para Referência, o fator precisa ser 2 ou mais."
-    );
-  });
-
-  it("Referência com 2 → sem erro", () => {
-    expect(erroFatorMarca("referencia", 2)).toBeNull();
-  });
-
-  it("outros níveis → sem erro", () => {
-    expect(erroFatorMarca("regional", 1.2)).toBeNull();
   });
 });
 
