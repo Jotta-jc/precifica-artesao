@@ -15,12 +15,14 @@ import {
   calcularValorHora,
   centavos,
   custoDoMaterial,
+  ErroPrecificacao,
   PADROES_PRECO,
   type Complexidade,
   type CustoPeca,
   type Exclusividade,
   type Precos,
 } from "./precificacao";
+import { calcularValorHoraNivel, metaDoNivel, valorDoNivel } from "./nivelHora";
 import { normalizarTexto } from "./texto";
 import type { PrazoProduto } from "./vitrine";
 
@@ -94,7 +96,10 @@ export interface ItemFicha {
   ativo: boolean;
 }
 
-/** O que o preço precisa das configurações do ateliê (frações: 0.15 = 15%). */
+/**
+ * O que o preço precisa das configurações do ateliê (frações: 0.15 = 15%).
+ * Sem marca_fator: desde a Etapa V o preço usa sempre fator da marca 1.
+ */
 export type AtelieParaPreco = Pick<
   ConfiguracoesAtelie,
   | "meta_faturamento"
@@ -104,7 +109,19 @@ export type AtelieParaPreco = Pick<
   | "taxas_venda"
   | "margem_minima"
   | "margem_ideal"
-  | "marca_fator"
+  | "nivel_hora"
+  | "modo_hora"
+>;
+
+/** O que o valor da hora e a meta do mês precisam do ateliê. */
+type AtelieParaHora = Pick<
+  AtelieParaPreco,
+  | "modo_hora"
+  | "nivel_hora"
+  | "meta_faturamento"
+  | "custos_fixos_mensais"
+  | "dias_trabalhados"
+  | "horas_por_dia"
 >;
 
 /** O que o cálculo de preço precisa do produto. */
@@ -179,9 +196,47 @@ export function horasPorMes(diasTrabalhados: number, horasPorDia: number): numbe
 }
 
 /**
+ * Valor da hora do ateliê (Etapa V):
+ *  - modo "nivel": valor do nível + despesas fixas ÷ horas do mês;
+ *  - modo "manual": (meta + despesas fixas) ÷ horas do mês (fórmula antiga).
+ * Horas ≤ 0 → HORAS_INVALIDAS; valores negativos → VALOR_NEGATIVO.
+ */
+export function valorHoraDoAtelie(atelie: AtelieParaHora): number {
+  const horas = horasPorMes(atelie.dias_trabalhados, atelie.horas_por_dia);
+
+  if (atelie.modo_hora === "manual") {
+    return calcularValorHora({
+      metaMensal: atelie.meta_faturamento,
+      custosFixosMensais: atelie.custos_fixos_mensais,
+      horasPorMes: horas,
+    });
+  }
+
+  return calcularValorHoraNivel({
+    nivel: atelie.nivel_hora,
+    custosFixosMensais: atelie.custos_fixos_mensais,
+    horasPorMes: horas,
+  });
+}
+
+/**
+ * Meta do mês do ateliê (o salário do mês, sem as despesas fixas):
+ *  - modo "nivel": valor do nível × horas do mês;
+ *  - modo "manual": a meta digitada (meta_faturamento).
+ */
+export function metaDoAtelie(atelie: AtelieParaHora): number {
+  if (atelie.modo_hora === "manual") return atelie.meta_faturamento;
+  return metaDoNivel(
+    atelie.nivel_hora,
+    horasPorMes(atelie.dias_trabalhados, atelie.horas_por_dia)
+  );
+}
+
+/**
  * Preço do produto pelo motor: valor/hora → custo da peça → três preços.
  * Aula: sem ficha técnica, sem embalagem e com exclusividade "regular".
- * Erros do motor (ErroPrecificacao) sobem para a tela.
+ * Fator da marca sempre 1 (Etapa V). Erros do motor (ErroPrecificacao)
+ * sobem para a tela.
  */
 export function calcularPrecoProduto(
   produto: ProdutoParaPreco,
@@ -190,11 +245,7 @@ export function calcularPrecoProduto(
 ): ResultadoPrecoProduto {
   const aula = produto.tipo === "aula";
 
-  const valorHora = calcularValorHora({
-    metaMensal: atelie.meta_faturamento,
-    custosFixosMensais: atelie.custos_fixos_mensais,
-    horasPorMes: horasPorMes(atelie.dias_trabalhados, atelie.horas_por_dia),
-  });
+  const valorHora = valorHoraDoAtelie(atelie);
 
   const custo = calcularCustoPeca({
     materiais: aula
@@ -212,7 +263,7 @@ export function calcularPrecoProduto(
     taxasVenda: atelie.taxas_venda,
     margemMinima: atelie.margem_minima,
     margemIdeal: atelie.margem_ideal,
-    fatorMarca: atelie.marca_fator,
+    fatorMarca: 1,
     fatorExclusividade: aula
       ? PADROES_PRECO.exclusividade.regular
       : PADROES_PRECO.exclusividade[produto.nivel_exclusividade],
@@ -224,14 +275,18 @@ export function calcularPrecoProduto(
   return { valorHora, custo, precos, custoDireto };
 }
 
-/** Quantas peças vender no mês para atingir a meta, com o preço escolhido. */
+/**
+ * Quantas peças vender no mês para atingir a meta, com o preço escolhido.
+ * A meta vem de metaDoAtelie (nível × horas, ou a meta digitada no manual);
+ * as despesas fixas entram somadas, como antes.
+ */
 export function calcularMetaProduto(
   precoVenda: number,
   resultado: Pick<ResultadoPrecoProduto, "custoDireto">,
-  atelie: Pick<AtelieParaPreco, "meta_faturamento" | "custos_fixos_mensais" | "taxas_venda">
+  atelie: AtelieParaHora & Pick<AtelieParaPreco, "taxas_venda">
 ): { ganhoPorPeca: number; pecasPorMes: number } {
   return calcularPecasParaMeta({
-    metaMensal: atelie.meta_faturamento,
+    metaMensal: metaDoAtelie(atelie),
     custosFixosMensais: atelie.custos_fixos_mensais,
     precoVenda,
     taxasVenda: atelie.taxas_venda,
@@ -259,27 +314,43 @@ export interface DivisaoDoPreco {
 /**
  * Divide um preço nas partes que ele paga. Não muda nenhum cálculo do motor:
  * usa as partes do custo que o motor já devolveu (resultado) e só reparte o
- * valor do tempo em salário e despesas fixas, na proporção meta : despesas.
- * Lucro = preço − todas as outras partes (pode ser negativo).
+ * valor do tempo em salário e despesas fixas, na proporção
+ * salário por hora : despesas por hora (Etapa V). Despesas por hora =
+ * despesas fixas ÷ horas do mês; salário por hora = valor do nível (modo
+ * "nivel") ou meta ÷ horas do mês (modo "manual", igual à proporção antiga
+ * meta : despesas). Lucro = preço − todas as outras partes (pode ser negativo).
  */
 export function divisaoDoPreco(entrada: {
   preco: number;
   taxasVenda: number;
   resultado: Pick<ResultadoPrecoProduto, "custo">;
-  metaMensal: number;
-  custosFixosMensais: number;
+  atelie: AtelieParaHora;
 }): DivisaoDoPreco {
-  const { preco, taxasVenda, resultado, metaMensal, custosFixosMensais } = entrada;
+  const { preco, taxasVenda, resultado, atelie } = entrada;
 
   if (!Number.isFinite(preco) || preco <= 0) {
     throw new RangeError("O preço precisa ser maior que zero.");
   }
 
+  const horas = horasPorMes(atelie.dias_trabalhados, atelie.horas_por_dia);
+  if (!Number.isFinite(horas) || horas <= 0) {
+    throw new ErroPrecificacao("HORAS_INVALIDAS");
+  }
+
   const { custoMateriais, valorTempo, adicionalComplexidade, embalagem, extras } = resultado.custo;
 
-  const somaMes = metaMensal + custosFixosMensais;
+  const salarioPorHora =
+    atelie.modo_hora === "manual"
+      ? atelie.meta_faturamento / horas
+      : valorDoNivel(atelie.nivel_hora);
+  const despesasPorHora = atelie.custos_fixos_mensais / horas;
+  const somaPorHora = salarioPorHora + despesasPorHora;
+
   /* A despesa é o resto do tempo: salário + despesas = valor do tempo, sem sobra de centavo. */
-  const salario = somaMes > 0 ? centavos((valorTempo * metaMensal) / somaMes) : centavos(valorTempo);
+  const salario =
+    somaPorHora > 0
+      ? centavos((valorTempo * salarioPorHora) / somaPorHora)
+      : centavos(valorTempo);
   const despesasFixas = centavos(valorTempo - salario);
   const taxas = centavos(preco * taxasVenda);
 
@@ -460,7 +531,7 @@ export const TEXTOS_PRECO: Record<OpcaoPreco, { rotulo: string; frase: string }>
   justo: { rotulo: "Justo", frase: "Paga seu tempo, os custos e o lucro ideal." },
   sugerido: {
     rotulo: "Sugerido",
-    frase: "O justo com o valor da sua marca e da exclusividade.",
+    frase: "O preço justo com o valor da exclusividade da peça.",
   },
   outro: { rotulo: "Outro valor", frase: "Digite o preço que você quer cobrar." },
 };

@@ -19,19 +19,22 @@ import {
   horasPorMes,
   itensDoCalculoRapido,
   materiaisParaCalculo,
+  metaDoAtelie,
   precoAbaixoDoMinimo,
   precoComLucro,
   precoDaEscolha,
   SEM_CATEGORIA,
   validarProduto,
+  valorHoraDoAtelie,
   type FiltrosProdutos,
   type AtelieParaPreco,
   type ProdutoParaPreco,
 } from "./produtos";
 
-/* Mesmas entradas dos testes do motor (exemplo da metodologia):
-   meta 3700 + fixos 300 em 160 h (20 dias × 8 h) → R$ 25/h;
-   materiais 300 × 0,12 + 2 × 3 = 42; 6 h; Difícil (+30%); embalagem 5. */
+/* Mesmas entradas dos testes do motor (exemplo da metodologia), no modo
+   "manual" (fórmula da meta): meta 3700 + fixos 300 em 160 h (20 dias × 8 h)
+   → R$ 25/h; materiais 300 × 0,12 + 2 × 3 = 42; 6 h; Difícil (+30%);
+   embalagem 5. Desde a Etapa V o fator da marca é sempre 1. */
 const atelie: AtelieParaPreco = {
   meta_faturamento: 3700,
   custos_fixos_mensais: 300,
@@ -40,7 +43,8 @@ const atelie: AtelieParaPreco = {
   taxas_venda: 0.15,
   margem_minima: 0.2,
   margem_ideal: 0.3,
-  marca_fator: 1.2,
+  nivel_hora: 1,
+  modo_hora: "manual",
 };
 
 const itens = [
@@ -58,7 +62,7 @@ const peca: ProdutoParaPreco = {
 };
 
 describe("calcularPrecoProduto — exemplo da metodologia", () => {
-  it("custo 242 → mínimo 372,31 · justo 440 · sugerido 580,80", () => {
+  it("custo 242 → mínimo 372,31 · justo 440 · sugerido 484 (440 × 1,1; marca ×1)", () => {
     const r = calcularPrecoProduto(peca, itens, atelie);
 
     expect(r.valorHora).toBe(25);
@@ -70,7 +74,7 @@ describe("calcularPrecoProduto — exemplo da metodologia", () => {
       extras: 0,
       custoTotal: 242,
     });
-    expect(r.precos).toEqual({ minimo: 372.31, justo: 440, sugerido: 580.8 });
+    expect(r.precos).toEqual({ minimo: 372.31, justo: 440, sugerido: 484 });
   });
 
   it("custoDireto = materiais + embalagem + extras", () => {
@@ -78,13 +82,88 @@ describe("calcularPrecoProduto — exemplo da metodologia", () => {
     expect(r.custoDireto).toBe(42 + 5 + 3.5);
   });
 
-  it("meta 3700 + fixos 300 → 9 peças", () => {
+  it("meta 3700 + fixos 300, preço 484 → 11 peças", () => {
     const r = calcularPrecoProduto(peca, itens, atelie);
     expect(r.custoDireto).toBe(47);
     expect(calcularMetaProduto(r.precos.sugerido, r, atelie)).toEqual({
-      ganhoPorPeca: 446.68,
-      pecasPorMes: 9,
+      ganhoPorPeca: 364.4,
+      pecasPorMes: 11,
     });
+  });
+});
+
+/* Modo "nivel" (Etapa V): nível 10 (R$ 24,93) + despesas 320 ÷ 160 h (R$ 2,00)
+   → R$ 26,93/h; mesma peça do exemplo. */
+const atelieNivel: AtelieParaPreco = {
+  ...atelie,
+  custos_fixos_mensais: 320,
+  nivel_hora: 10,
+  modo_hora: "nivel",
+};
+
+describe("valorHoraDoAtelie e metaDoAtelie", () => {
+  it("modo nivel: 24,93 + 320 ÷ 160 = 26,93; meta 24,93 × 160 = 3.988,80", () => {
+    expect(valorHoraDoAtelie(atelieNivel)).toBe(26.93);
+    expect(metaDoAtelie(atelieNivel)).toBe(3988.8);
+  });
+
+  it("modo manual: (3700 + 300) ÷ 160 = 25; meta = a digitada (3700)", () => {
+    expect(valorHoraDoAtelie(atelie)).toBe(25);
+    expect(metaDoAtelie(atelie)).toBe(3700);
+  });
+
+  it("modo nivel ignora a meta digitada", () => {
+    const outraMeta = { ...atelieNivel, meta_faturamento: 99999 };
+    expect(valorHoraDoAtelie(outraMeta)).toBe(26.93);
+    expect(metaDoAtelie(outraMeta)).toBe(3988.8);
+  });
+
+  it("modo nivel sem horas → HORAS_INVALIDAS", () => {
+    expect.assertions(2);
+    try {
+      valorHoraDoAtelie({ ...atelieNivel, dias_trabalhados: 0 });
+    } catch (erro) {
+      expect(erro).toBeInstanceOf(ErroPrecificacao);
+      expect((erro as ErroPrecificacao).codigo).toBe("HORAS_INVALIDAS");
+    }
+  });
+});
+
+describe("calcularPrecoProduto — modo nivel", () => {
+  it("nível 10, despesas 320, 160 h → valor da hora 26,93 e os três preços", () => {
+    const r = calcularPrecoProduto(peca, itens, atelieNivel);
+
+    expect(r.valorHora).toBe(26.93);
+    expect(r.custo).toEqual({
+      custoMateriais: 42,
+      valorTempo: 161.58,
+      adicionalComplexidade: 48.47,
+      embalagem: 5,
+      extras: 0,
+      custoTotal: 257.05,
+    });
+    expect(r.precos).toEqual({ minimo: 395.46, justo: 467.36, sugerido: 514.1 });
+  });
+
+  it("meta do nível 3.988,80 + despesas 320, preço 514,10 → 12 peças", () => {
+    const r = calcularPrecoProduto(peca, itens, atelieNivel);
+    expect(calcularMetaProduto(r.precos.sugerido, r, atelieNivel)).toEqual({
+      ganhoPorPeca: 389.99,
+      pecasPorMes: 12,
+    });
+  });
+
+  it("divisaoDoPreco: salário 24,93 : despesas 2,00 por hora", () => {
+    const r = calcularPrecoProduto(peca, itens, atelieNivel);
+    const d = divisaoDoPreco({
+      preco: r.precos.justo,
+      taxasVenda: 0.15,
+      resultado: r,
+      atelie: atelieNivel,
+    });
+    expect(d.salario).toBe(149.58);
+    expect(d.despesasFixas).toBe(12);
+    expect(centavos(d.salario + d.despesasFixas)).toBe(r.custo.valorTempo);
   });
 });
 
@@ -107,7 +186,7 @@ describe("calcularPrecoProduto — aula", () => {
     expect(r.custo.custoTotal).toBe(205);
     expect(r.custoDireto).toBe(10);
 
-    // Exclusividade "regular" (×1), só a marca (×1,2): justo × 1,2
+    // Exclusividade "regular" (×1) e marca ×1: sugerido = justo
     const regular = calcularPrecoProduto(
       { ...aula, nivel_exclusividade: "regular" },
       [],
@@ -120,7 +199,7 @@ describe("calcularPrecoProduto — aula", () => {
         taxasVenda: 0.15,
         margemMinima: 0.2,
         margemIdeal: 0.3,
-        fatorMarca: 1.2,
+        fatorMarca: 1,
         fatorExclusividade: 1,
       })
     );
@@ -142,14 +221,13 @@ describe("divisaoDoPreco", () => {
       preco,
       taxasVenda: 0.15,
       resultado: r,
-      metaMensal: 3000,
-      custosFixosMensais: 300,
+      atelie: atelieExemplo,
     });
 
   it("o exemplo dá custo 242 e os três preços da metodologia", () => {
     expect(r.valorHora).toBe(25);
     expect(r.custo.custoTotal).toBe(242);
-    expect(r.precos).toEqual({ minimo: 372.31, justo: 440, sugerido: 580.8 });
+    expect(r.precos).toEqual({ minimo: 372.31, justo: 440, sugerido: 484 });
   });
 
   it("preço justo 440: salário, despesas, adicional, taxas e lucro de 30%", () => {
@@ -184,8 +262,8 @@ describe("divisaoDoPreco", () => {
     expect(dividir(r.precos.minimo).lucro).toBe(74.46);
   });
 
-  it("preço sugerido 580,80 → lucro 251,68", () => {
-    expect(dividir(r.precos.sugerido).lucro).toBe(251.68);
+  it("preço sugerido 484 → lucro 169,40", () => {
+    expect(dividir(r.precos.sugerido).lucro).toBe(169.4);
   });
 
   it("preço abaixo do custo → lucro negativo (prejuízo)", () => {
@@ -200,8 +278,7 @@ describe("divisaoDoPreco", () => {
       preco: 440,
       taxasVenda: 0.15,
       resultado: r,
-      metaMensal: 0,
-      custosFixosMensais: 0,
+      atelie: { ...atelieExemplo, meta_faturamento: 0, custos_fixos_mensais: 0 },
     });
     expect(d.salario).toBe(150);
     expect(d.despesasFixas).toBe(0);

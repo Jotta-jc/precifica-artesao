@@ -1,4 +1,5 @@
 import { caminhoLogoValido } from "@/lib/imagens";
+import { nivelHoraValido, type ModoHora } from "@/lib/nivelHora";
 import { calcularValorHora, PADROES_PRECO, type NivelMarca } from "@/lib/precificacao";
 import { createClient } from "@/lib/supabase/client";
 import { erroFatorMarca } from "@/lib/termometro";
@@ -21,13 +22,17 @@ export interface ConfiguracoesAtelie {
   margem_ideal: number;
   marca_nivel: NivelMarca;
   marca_fator: number;
+  /** Nível do valor da hora, 1 a 20 (Etapa V, migration 20261130120000). */
+  nivel_hora: number;
+  /** "nivel" (padrão) ou "manual" (fórmula antiga, com a meta). */
+  modo_hora: ModoHora;
   /** Caminho do logo no bucket "vitrine" (migration 20261120200000). Só
       services/fotos.service.ts grava; as funções abaixo nunca o gravam. */
   logo: string | null;
 }
 
 const COLUNAS =
-  "nome_empresa, meta_faturamento, custos_fixos_mensais, dias_trabalhados, horas_por_dia, taxas_venda, margem_minima, margem_ideal, marca_nivel, marca_fator, logo";
+  "nome_empresa, meta_faturamento, custos_fixos_mensais, dias_trabalhados, horas_por_dia, taxas_venda, margem_minima, margem_ideal, marca_nivel, marca_fator, nivel_hora, modo_hora, logo";
 
 /** Nível antigo (1 a 4), ainda lido pelas telas antigas de preço. */
 const NIVEL_MARCA_ANTIGO: Record<NivelMarca, number> = {
@@ -61,6 +66,9 @@ function normalizar(linha: Record<string, unknown>): ConfiguracoesAtelie {
     margem_ideal: Number(linha.margem_ideal ?? 0),
     marca_nivel: (linha.marca_nivel as NivelMarca) ?? "comecando",
     marca_fator: Number(linha.marca_fator ?? 1),
+    /* Valor estranho (vazio, fora de 1 a 20) → nível 1 e modo "nivel". */
+    nivel_hora: nivelHoraValido(Number(linha.nivel_hora)) ? Number(linha.nivel_hora) : 1,
+    modo_hora: linha.modo_hora === "manual" ? "manual" : "nivel",
     logo: typeof linha.logo === "string" && caminhoLogoValido(linha.logo) ? linha.logo : null,
   };
 }
@@ -96,8 +104,9 @@ export async function buscarConfiguracoesAtelie(): Promise<ConfiguracoesAtelie> 
  * Erros do motor (ErroPrecificacao) também são lançados.
  */
 export async function salvarConfiguracoesAtelie(
-  /* Sem o logo: esta função nunca o grava (só fotos.service.ts). */
-  dados: Omit<ConfiguracoesAtelie, "logo">
+  /* Sem o logo: esta função nunca o grava (só fotos.service.ts).
+     Sem nivel_hora e modo_hora: a gravação deles entra na Etapa Vc. */
+  dados: Omit<ConfiguracoesAtelie, "logo" | "nivel_hora" | "modo_hora">
 ): Promise<void> {
   const user = await usuariaLogada();
 

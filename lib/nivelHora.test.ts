@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { ErroPrecificacao } from "./precificacao";
 import {
+  calcularValorHoraNivel,
   faixaDoNivel,
+  metaDoNivel,
   nivelHoraPorPontos,
   nivelHoraValido,
   proximoNivel,
@@ -111,6 +114,65 @@ describe("nivelHoraPorPontos", () => {
 
   it.each([-1, 16, 2.5, Number.NaN])("%s pontos → RangeError", (pontos) => {
     expect(() => nivelHoraPorPontos(pontos)).toThrow(RangeError);
+  });
+});
+
+/** Confere que a função lança ErroPrecificacao com o código esperado. */
+function esperarErroMotor(fn: () => unknown, codigo: string) {
+  expect.assertions(2);
+  try {
+    fn();
+  } catch (erro) {
+    expect(erro).toBeInstanceOf(ErroPrecificacao);
+    expect((erro as ErroPrecificacao).codigo).toBe(codigo);
+  }
+}
+
+describe("calcularValorHoraNivel", () => {
+  it("nível 10, despesas 320, 160 h → 24,93 + 2,00 = 26,93", () => {
+    expect(
+      calcularValorHoraNivel({ nivel: 10, custosFixosMensais: 320, horasPorMes: 160 })
+    ).toBe(26.93);
+  });
+
+  it("nível 1, despesas 0 → 7,37 (só o valor do nível)", () => {
+    expect(calcularValorHoraNivel({ nivel: 1, custosFixosMensais: 0, horasPorMes: 160 })).toBe(
+      7.37
+    );
+  });
+
+  it("horas 0 → HORAS_INVALIDAS", () => {
+    esperarErroMotor(
+      () => calcularValorHoraNivel({ nivel: 10, custosFixosMensais: 320, horasPorMes: 0 }),
+      "HORAS_INVALIDAS"
+    );
+  });
+
+  it("despesas −1 → VALOR_NEGATIVO", () => {
+    esperarErroMotor(
+      () => calcularValorHoraNivel({ nivel: 10, custosFixosMensais: -1, horasPorMes: 160 }),
+      "VALOR_NEGATIVO"
+    );
+  });
+
+  it.each(INVALIDOS)("nível inválido %s → RangeError", (nivel) => {
+    expect(() =>
+      calcularValorHoraNivel({ nivel, custosFixosMensais: 0, horasPorMes: 160 })
+    ).toThrow(RangeError);
+  });
+});
+
+describe("metaDoNivel", () => {
+  it("nível 10, 160 h → 24,93 × 160 = 3.988,80", () => {
+    expect(metaDoNivel(10, 160)).toBe(3988.8);
+  });
+
+  it("horas 0 → HORAS_INVALIDAS", () => {
+    esperarErroMotor(() => metaDoNivel(10, 0), "HORAS_INVALIDAS");
+  });
+
+  it.each(INVALIDOS)("nível inválido %s → RangeError", (nivel) => {
+    expect(() => metaDoNivel(nivel, 160)).toThrow(RangeError);
   });
 });
 

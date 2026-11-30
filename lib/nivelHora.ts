@@ -3,7 +3,7 @@
    14,5% a cada nível, do 1 ao 20. */
 
 /* Caminho relativo de propósito: o Vitest roda sem o atalho "@/". */
-import { centavos, type NivelMarca } from "./precificacao";
+import { centavos, ErroPrecificacao, type NivelMarca } from "./precificacao";
 
 // ---------------------------------------------------------------------
 // Constantes
@@ -46,6 +46,46 @@ function exigirNivel(nivel: number): void {
 export function valorDoNivel(nivel: number): number {
   exigirNivel(nivel);
   return centavos(SALARIO_MINIMO_HORA * (1 + AUMENTO_POR_NIVEL) ** (nivel - 1));
+}
+
+/** Como o valor da hora é calculado: pelo nível (padrão) ou pela meta (manual). */
+export type ModoHora = "nivel" | "manual";
+
+/** Horas do mês precisam ser mais que zero (mesmo erro do motor). */
+function exigirHoras(horasPorMes: number): void {
+  if (!Number.isFinite(horasPorMes) || horasPorMes <= 0) {
+    throw new ErroPrecificacao("HORAS_INVALIDAS");
+  }
+}
+
+/**
+ * Valor da hora no modo "nivel": valor do nível + despesas fixas ÷ horas do
+ * mês, em centavos. Horas ≤ 0 → HORAS_INVALIDAS; despesas negativas →
+ * VALOR_NEGATIVO (ErroPrecificacao, mesmas mensagens do motor); nível
+ * inválido → RangeError.
+ */
+export function calcularValorHoraNivel(entrada: {
+  nivel: number;
+  custosFixosMensais: number;
+  horasPorMes: number;
+}): number {
+  const { nivel, custosFixosMensais, horasPorMes } = entrada;
+
+  exigirHoras(horasPorMes);
+  if (!Number.isFinite(custosFixosMensais) || custosFixosMensais < 0) {
+    throw new ErroPrecificacao("VALOR_NEGATIVO");
+  }
+
+  return centavos(valorDoNivel(nivel) + custosFixosMensais / horasPorMes);
+}
+
+/**
+ * Meta do mês no modo "nivel" (o salário do mês): valor do nível × horas do
+ * mês, em centavos. Horas ≤ 0 → HORAS_INVALIDAS; nível inválido → RangeError.
+ */
+export function metaDoNivel(nivel: number, horasPorMes: number): number {
+  exigirHoras(horasPorMes);
+  return centavos(valorDoNivel(nivel) * horasPorMes);
 }
 
 /** Os 20 níveis com o valor da hora de cada um, do 1 ao 20. */
