@@ -374,6 +374,55 @@ export function divisaoDoPreco(entrada: {
   };
 }
 
+/** Uma linha do quadro "Para onde vai o dinheiro" (o lucro fica de fora). */
+export interface LinhaDoDinheiro {
+  chave: "materiais" | "embalagem" | "extras" | "salario" | "adicional" | "despesas" | "taxas";
+  rotulo: string;
+  valor: number;
+}
+
+/**
+ * Linhas do quadro "Para onde vai o dinheiro", na ordem da tela.
+ * Peça física: Material (sempre), Embalagem e Outros gastos (só > 0).
+ * Aula: sem Material e sem Embalagem; os extras (só > 0) são a apostila.
+ * As duas: Seu salário (sempre), Adicional de complexidade (só > 0),
+ * Despesas fixas e Taxas (sempre). O lucro não entra (o componente cuida dele).
+ */
+export function linhasDoDinheiro(partes: DivisaoDoPreco, fisico: boolean): LinhaDoDinheiro[] {
+  const linhas: LinhaDoDinheiro[] = [];
+
+  if (fisico) {
+    linhas.push({ chave: "materiais", rotulo: "Material", valor: partes.materiais });
+    if (partes.embalagem > 0) {
+      linhas.push({ chave: "embalagem", rotulo: "Embalagem", valor: partes.embalagem });
+    }
+  }
+  if (partes.extras > 0) {
+    linhas.push({
+      chave: "extras",
+      rotulo: fisico ? "Outros gastos" : "Apostila ou material entregue",
+      valor: partes.extras,
+    });
+  }
+
+  linhas.push({ chave: "salario", rotulo: "Seu salário", valor: partes.salario });
+  if (partes.adicionalComplexidade > 0) {
+    linhas.push({
+      chave: "adicional",
+      rotulo: "Adicional de complexidade",
+      valor: partes.adicionalComplexidade,
+    });
+  }
+  linhas.push({
+    chave: "despesas",
+    rotulo: "Despesas fixas (o pedacinho desta peça)",
+    valor: partes.despesasFixas,
+  });
+  linhas.push({ chave: "taxas", rotulo: "Taxas (maquininha, site, imposto)", valor: partes.taxas });
+
+  return linhas;
+}
+
 /**
  * Preço de uma peça com um lucro escolhido (barra "Arraste e veja"; reservada para a A2).
  * Usa a mesma conta do preço justo do motor (calcularPrecos), sem marca e sem

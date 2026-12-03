@@ -6,6 +6,7 @@ import { MoneyField } from "@/components/forms/MoneyField";
 import { Aviso, AvisoAtelie, mensagemDoErroPreco } from "@/components/produtos/AvisosPreco";
 import { CustoDetalhado } from "@/components/produtos/CustoDetalhado";
 import { MetaDoMes } from "@/components/produtos/MetaDoMes";
+import { ParaOndeVaiODinheiro } from "@/components/produtos/ParaOndeVaiODinheiro";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Cartao } from "@/components/ui/Cartao";
@@ -16,6 +17,7 @@ import {
   calcularMetaProduto,
   calcularPrecoProduto,
   custosMudaram,
+  divisaoDoPreco,
   escolhaInicialPreco,
   faltaTempo,
   fichaTemMaterialSemCusto,
@@ -23,6 +25,7 @@ import {
   precoDaEscolha,
   TEXTOS_PRECO,
   type AtelieParaPreco,
+  type DivisaoDoPreco,
   type ItemFicha,
   type OpcaoPreco,
   type Produto,
@@ -129,6 +132,23 @@ export function PainelPreco({
       meta = calcularMetaProduto(precoEscolhido, resultado, atelie);
     } catch (erro) {
       erroMeta = mensagemDoErroPreco(erro);
+    }
+  }
+
+  /* "Para onde vai o dinheiro desta venda": acompanha o preço ESCOLHIDO.
+     Só com resultado do motor, sem semMeta e com preço maior que zero; se
+     divisaoDoPreco der erro, o quadro não aparece (sem mensagem nova). */
+  let partes: DivisaoDoPreco | null = null;
+  if (resultado && !semMeta && precoEscolhido !== null && precoEscolhido > 0) {
+    try {
+      partes = divisaoDoPreco({
+        preco: precoEscolhido,
+        taxasVenda: atelie.taxas_venda,
+        resultado,
+        atelie,
+      });
+    } catch {
+      partes = null;
     }
   }
 
@@ -259,6 +279,15 @@ export function PainelPreco({
                 </div>
               )}
             </div>
+
+            {partes !== null && precoEscolhido !== null && (
+              <ParaOndeVaiODinheiro
+                titulo="Para onde vai o dinheiro desta venda"
+                partes={partes}
+                preco={precoEscolhido}
+                fisico={fisico}
+              />
+            )}
 
             {!semMeta && precoEscolhido !== null && (
               <MetaDoMes meta={meta} erroMeta={erroMeta} />

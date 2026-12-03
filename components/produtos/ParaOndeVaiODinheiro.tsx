@@ -1,13 +1,16 @@
 import { formatarMoeda, formatarNumero } from "@/lib/formatar";
-import type { DivisaoDoPreco } from "@/lib/produtos";
+import { linhasDoDinheiro, type DivisaoDoPreco, type LinhaDoDinheiro } from "@/lib/produtos";
 
-/* Para onde vai o dinheiro de um preço (Etapa A1). Sem "use client": só
-   desenha as partes que divisaoDoPreco (lib/produtos.ts) já calculou.
+/* Para onde vai o dinheiro de um preço (Etapa A1; no painel de preço desde
+   a A2d). Sem "use client": só desenha as partes que divisaoDoPreco já
+   calculou; quais linhas aparecem (e os rótulos) vêm de linhasDoDinheiro.
    A lista é a informação principal; a barra é só um desenho (aria-hidden). */
 
 interface ParaOndeVaiODinheiroProps {
   partes: DivisaoDoPreco;
   preco: number;
+  /** Peça física (true) ou aula (false): muda as linhas e a 1ª frase. */
+  fisico: boolean;
   titulo?: string;
 }
 
@@ -19,46 +22,29 @@ interface Linha {
   cor: string;
 }
 
+/** Cor de cada parte (as mesmas de antes). */
+const COR_DA_PARTE: Record<LinhaDoDinheiro["chave"], string> = {
+  materiais: "bg-aviso-texto",
+  embalagem: "bg-aviso-fundo",
+  extras: "bg-borda-campo",
+  salario: "bg-destaque",
+  adicional: "bg-destaque-escuro",
+  despesas: "bg-texto-suave",
+  taxas: "bg-borda",
+};
+
 /** "30%" (sem casas; partes pequenas mostram "0%"). */
 function percentual(valor: number, preco: number): string {
   return `${formatarNumero((valor / preco) * 100, 0)}%`;
 }
 
-export function ParaOndeVaiODinheiro({ partes, preco, titulo }: ParaOndeVaiODinheiroProps) {
+export function ParaOndeVaiODinheiro({ partes, preco, fisico, titulo }: ParaOndeVaiODinheiroProps) {
   const prejuizo = partes.lucro < 0;
 
-  const linhas: Linha[] = [
-    { chave: "materiais", rotulo: "Material", valor: partes.materiais, cor: "bg-aviso-texto" },
-    ...(partes.embalagem > 0
-      ? [{ chave: "embalagem", rotulo: "Embalagem", valor: partes.embalagem, cor: "bg-aviso-fundo" }]
-      : []),
-    ...(partes.extras > 0
-      ? [{ chave: "extras", rotulo: "Outros gastos", valor: partes.extras, cor: "bg-borda-campo" }]
-      : []),
-    { chave: "salario", rotulo: "Seu salário", valor: partes.salario, cor: "bg-destaque" },
-    ...(partes.adicionalComplexidade > 0
-      ? [
-          {
-            chave: "adicional",
-            rotulo: "Adicional pela dificuldade",
-            valor: partes.adicionalComplexidade,
-            cor: "bg-destaque-escuro",
-          },
-        ]
-      : []),
-    {
-      chave: "despesas",
-      rotulo: "Despesas fixas (o pedacinho desta peça)",
-      valor: partes.despesasFixas,
-      cor: "bg-texto-suave",
-    },
-    {
-      chave: "taxas",
-      rotulo: "Taxas (maquininha, site, imposto)",
-      valor: partes.taxas,
-      cor: "bg-borda",
-    },
-  ];
+  const linhas: Linha[] = linhasDoDinheiro(partes, fisico).map((l) => ({
+    ...l,
+    cor: COR_DA_PARTE[l.chave],
+  }));
 
   /* A barra mostra só as partes positivas; o prejuízo não cabe nela. */
   const naBarra = [
@@ -142,13 +128,17 @@ export function ParaOndeVaiODinheiro({ partes, preco, titulo }: ParaOndeVaiODinh
       )}
 
       <div className="flex flex-col gap-2 text-lg text-texto-suave">
+        {/* Com prejuízo, a frase "não é caro" contradiz o quadro: não aparece. */}
+        {!prejuizo && (
+          <p>
+            {fisico
+              ? "Este preço não é caro: ele paga o material, o seu trabalho e as taxas, e guarda um lucro para o ateliê crescer."
+              : "Este preço não é caro: ele paga os custos, o seu trabalho e as taxas, e guarda um lucro para o ateliê crescer."}
+          </p>
+        )}
         <p>
-          Este preço não é caro: ele paga o material, o seu trabalho e as taxas, e guarda um lucro
-          para o ateliê crescer.
-        </p>
-        <p>
-          Se o preço parecer alto, confira primeiro se a sua meta e as suas horas estão realistas.
-          Diminuir o lucro deixa o ateliê sem reserva.
+          Se o preço parecer alto, confira primeiro em Dados do ateliê o valor da sua hora e as
+          suas horas. Diminuir o lucro deixa o ateliê sem reserva.
         </p>
       </div>
     </div>

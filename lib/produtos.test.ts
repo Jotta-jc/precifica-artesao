@@ -19,6 +19,7 @@ import {
   horasPorMes,
   itensDoCalculoRapido,
   DICAS_OUTROS_GASTOS,
+  linhasDoDinheiro,
   LUCRO_MAXIMO_BARRA,
   lucroDoPreco,
   materiaisParaCalculo,
@@ -281,6 +282,33 @@ describe("divisaoDoPreco", () => {
     expect(d.lucroPercentual).toBeLessThan(0);
   });
 
+  it("abaixo do mínimo mas acima do custo: 300 − 242 − 45 de taxas → lucro 13", () => {
+    expect(precoAbaixoDoMinimo(300, r.precos.minimo)).toBe(true);
+    const d = dividir(300);
+    expect(d.taxas).toBe(45);
+    expect(d.lucro).toBe(13);
+    expect(d.lucroPercentual).toBeGreaterThan(0);
+    expect(d.lucroPercentual).toBeLessThan(0.2);
+  });
+
+  it("aula: materiais e embalagem 0 e as partes somam o preço", () => {
+    const aula: ProdutoParaPreco = { ...peca, tipo: "aula", embalagem: 99, custos_extras: 10 };
+    const ra = calcularPrecoProduto(aula, itens, atelieExemplo);
+    const d = divisaoDoPreco({
+      preco: ra.precos.justo,
+      taxasVenda: 0.15,
+      resultado: ra,
+      atelie: atelieExemplo,
+    });
+    expect(d.materiais).toBe(0);
+    expect(d.embalagem).toBe(0);
+    expect(d.extras).toBe(10);
+    const soma =
+      d.materiais + d.embalagem + d.extras + d.salario + d.despesasFixas +
+      d.adicionalComplexidade + d.taxas + d.lucro;
+    expect(centavos(soma)).toBe(ra.precos.justo);
+  });
+
   it("meta + despesas fixas = 0 → todo o tempo é salário", () => {
     const d = divisaoDoPreco({
       preco: 440,
@@ -294,6 +322,66 @@ describe("divisaoDoPreco", () => {
 
   it.each([0, -1, NaN, Infinity])("preço inválido (%s) → RangeError", (preco) => {
     expect(() => dividir(preco)).toThrow(RangeError);
+  });
+});
+
+describe("linhasDoDinheiro", () => {
+  const partes = {
+    materiais: 42,
+    embalagem: 5,
+    extras: 3,
+    salario: 136.36,
+    despesasFixas: 13.64,
+    adicionalComplexidade: 45,
+    taxas: 66,
+    lucro: 129,
+    lucroPercentual: 0.29,
+  };
+
+  it("peça física com tudo maior que zero: as 7 linhas, na ordem", () => {
+    expect(linhasDoDinheiro(partes, true)).toEqual([
+      { chave: "materiais", rotulo: "Material", valor: 42 },
+      { chave: "embalagem", rotulo: "Embalagem", valor: 5 },
+      { chave: "extras", rotulo: "Outros gastos", valor: 3 },
+      { chave: "salario", rotulo: "Seu salário", valor: 136.36 },
+      { chave: "adicional", rotulo: "Adicional de complexidade", valor: 45 },
+      { chave: "despesas", rotulo: "Despesas fixas (o pedacinho desta peça)", valor: 13.64 },
+      { chave: "taxas", rotulo: "Taxas (maquininha, site, imposto)", valor: 66 },
+    ]);
+  });
+
+  it("peça física: embalagem, extras e adicional em 0 somem; Material fica", () => {
+    const linhas = linhasDoDinheiro(
+      { ...partes, materiais: 0, embalagem: 0, extras: 0, adicionalComplexidade: 0 },
+      true
+    );
+    expect(linhas.map((l) => l.chave)).toEqual(["materiais", "salario", "despesas", "taxas"]);
+    expect(linhas[0].valor).toBe(0);
+  });
+
+  it("aula: sem Material e sem Embalagem; extras com o rótulo da apostila", () => {
+    const linhas = linhasDoDinheiro(partes, false);
+    expect(linhas.map((l) => l.chave)).toEqual([
+      "extras",
+      "salario",
+      "adicional",
+      "despesas",
+      "taxas",
+    ]);
+    expect(linhas[0]).toEqual({
+      chave: "extras",
+      rotulo: "Apostila ou material entregue",
+      valor: 3,
+    });
+  });
+
+  it("aula com extras 0: a linha da apostila some", () => {
+    expect(linhasDoDinheiro({ ...partes, extras: 0 }, false).map((l) => l.chave)).toEqual([
+      "salario",
+      "adicional",
+      "despesas",
+      "taxas",
+    ]);
   });
 });
 
