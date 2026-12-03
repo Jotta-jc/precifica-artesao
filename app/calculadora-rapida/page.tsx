@@ -86,6 +86,9 @@ export default function CalculoRapidoPage() {
   const [extras, setExtras] = useState<number | null>(null);
 
   /* Materiais */
+  /* Valor total dos materiais sem cadastro (mesmo tratamento de Outros gastos:
+     vazio = 0). Na aula fica guardado, mas não entra na conta. */
+  const [materiaisAvulsos, setMateriaisAvulsos] = useState<number | null>(null);
   const [linhas, setLinhas] = useState<LinhaCalculo[]>([]);
   const [materialId, setMaterialId] = useState("");
   const [quantidade, setQuantidade] = useState<number | null>(null);
@@ -119,8 +122,21 @@ export default function CalculoRapidoPage() {
   const materialEscolhido = disponiveis.find((m) => String(m.id) === materialId) ?? null;
   const porId = new Map(materiais.map((m) => [String(m.id), m]));
 
-  const { itens, temSemCusto } = itensDoCalculoRapido(linhas, materiais);
-  /* Mesma soma do motor: item por item, em centavos. */
+  const { itens: itensDaLista, temSemCusto } = itensDoCalculoRapido(linhas, materiais);
+
+  /* Materiais sem cadastro: vazio, inválido ou ≤ 0 conta como 0 e não vira
+     item. Com valor, vira mais um item {1 × valor}, junto com os da lista,
+     e não marca "material sem custo". Na aula não entra na conta. */
+  const valorAvulso =
+    materiaisAvulsos !== null && Number.isFinite(materiaisAvulsos) && materiaisAvulsos > 0
+      ? materiaisAvulsos
+      : 0;
+  const itens =
+    fisico && valorAvulso > 0
+      ? [...itensDaLista, { quantidade: 1, custo_por_unidade: valorAvulso }]
+      : itensDaLista;
+
+  /* Mesma soma do motor: item por item, em centavos (lista + valor digitado). */
   const totalMateriais = itens.reduce((total, item) => total + custoDoItem(item), 0);
 
   /* Montado a cada desenho; vazio conta como 0. Aula: o motor ignora
@@ -199,6 +215,7 @@ export default function CalculoRapidoPage() {
     setExclusividade("regular");
     setEmbalagem(null);
     setExtras(null);
+    setMateriaisAvulsos(null);
     setLinhas([]);
     setMaterialId("");
     setQuantidade(null);
@@ -306,8 +323,19 @@ export default function CalculoRapidoPage() {
           {fisico && (
             <Cartao titulo="Materiais">
               <p className="mb-4 text-lg text-texto-suave">
-                Os materiais que a peça usa. O custo vem do preço atual de cada material.
+                Digite o valor total dos materiais ou escolha os que você já cadastrou. O custo vem
+                do preço atual de cada material.
               </p>
+
+              <div className="mb-6 md:max-w-md">
+                <MoneyField
+                  id="calculo-materiais-avulsos"
+                  rotulo="Materiais sem cadastro (valor total)"
+                  valor={materiaisAvulsos}
+                  aoMudar={setMateriaisAvulsos}
+                  dica="Some o que você gastou de material que não está cadastrado. Ex.: 35,00. Deixe vazio se não tiver."
+                />
+              </div>
 
               {temSemCusto && (
                 <div className="mb-4">
@@ -319,63 +347,66 @@ export default function CalculoRapidoPage() {
                 </div>
               )}
 
-              {linhas.length === 0 ? (
+              {linhas.length === 0 && valorAvulso === 0 ? (
                 <p className="mb-6 text-lg text-texto-suave">Nenhum material no cálculo ainda.</p>
               ) : (
                 <>
-                  <ul className="mb-4 flex flex-col gap-3">
-                    {linhas.map((linha) => {
-                      const material = porId.get(linha.materialId);
-                      if (!material) return null;
+                  {linhas.length > 0 && (
+                    <ul className="mb-4 flex flex-col gap-3">
+                      {linhas.map((linha) => {
+                        const material = porId.get(linha.materialId);
+                        if (!material) return null;
 
-                      const { custo, semCusto } = custoParaCalculo(material.custo_por_unidade);
-                      const custoItem = custoDoItem({
-                        quantidade: linha.quantidade,
-                        custo_por_unidade: custo,
-                      });
+                        const { custo, semCusto } = custoParaCalculo(material.custo_por_unidade);
+                        const custoItem = custoDoItem({
+                          quantidade: linha.quantidade,
+                          custo_por_unidade: custo,
+                        });
 
-                      return (
-                        <li
-                          key={linha.materialId}
-                          className="rounded-2xl border border-borda bg-cartao p-4"
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-lg font-bold">{material.nome}</span>
-                            {semCusto && <Badge variante="aviso">Material sem custo</Badge>}
-                          </div>
-
-                          <dl className="mt-2 grid gap-1 text-lg sm:grid-cols-2">
-                            <div>
-                              <dt className="text-base text-texto-suave">Usa</dt>
-                              <dd>
-                                {formatarQuantidadeComUnidade(
-                                  linha.quantidade,
-                                  material.unidade_uso
-                                )}
-                              </dd>
+                        return (
+                          <li
+                            key={linha.materialId}
+                            className="rounded-2xl border border-borda bg-cartao p-4"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-lg font-bold">{material.nome}</span>
+                              {semCusto && <Badge variante="aviso">Material sem custo</Badge>}
                             </div>
-                            <div>
-                              <dt className="text-base text-texto-suave">Custo do item</dt>
-                              <dd className="font-bold">{formatarMoeda(custoItem)}</dd>
+
+                            <dl className="mt-2 grid gap-1 text-lg sm:grid-cols-2">
+                              <div>
+                                <dt className="text-base text-texto-suave">Usa</dt>
+                                <dd>
+                                  {formatarQuantidadeComUnidade(
+                                    linha.quantidade,
+                                    material.unidade_uso
+                                  )}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="text-base text-texto-suave">Custo do item</dt>
+                                <dd className="font-bold">{formatarMoeda(custoItem)}</dd>
+                              </div>
+                            </dl>
+
+                            <div className="mt-3">
+                              <Button
+                                variante="discreto"
+                                icone="excluir"
+                                aria-label={`Tirar ${material.nome}`}
+                                onClick={() => tirar(linha.materialId)}
+                                className="-ml-3"
+                              >
+                                Tirar
+                              </Button>
                             </div>
-                          </dl>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
 
-                          <div className="mt-3">
-                            <Button
-                              variante="discreto"
-                              icone="excluir"
-                              aria-label={`Tirar ${material.nome}`}
-                              onClick={() => tirar(linha.materialId)}
-                              className="-ml-3"
-                            >
-                              Tirar
-                            </Button>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-
+                  {/* Lista + valor digitado (o mesmo total que entra no motor). */}
                   <p className="mb-6 rounded-2xl bg-destaque-suave px-4 py-3 text-lg text-destaque-escuro">
                     Custo dos materiais: <strong>{formatarMoeda(totalMateriais)}</strong>
                   </p>
@@ -387,8 +418,10 @@ export default function CalculoRapidoPage() {
 
                 {disponiveis.length === 0 ? (
                   <div className="flex flex-col items-start gap-3 text-lg">
-                    <p>Cadastre materiais primeiro.</p>
-                    <LinkBotao href="/materiais/novo" icone="mais">
+                    <p>
+                      Você ainda não tem materiais cadastrados. Pode digitar o valor total acima.
+                    </p>
+                    <LinkBotao href="/materiais/novo" icone="mais" variante="secundario">
                       Cadastrar material
                     </LinkBotao>
                   </div>
