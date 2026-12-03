@@ -20,23 +20,20 @@ import { LinkBotao } from "@/components/ui/LinkBotao";
 import { Loading } from "@/components/ui/Loading";
 import { formatarMoeda } from "@/lib/formatar";
 import { formatarQuantidadeComUnidade, rotuloUnidade } from "@/lib/materiais";
-import {
-  ErroPrecificacao,
-  ROTULOS_COMPLEXIDADE,
-  ROTULOS_EXCLUSIVIDADE,
-  type Complexidade,
-  type Exclusividade,
-} from "@/lib/precificacao";
+import { ErroPrecificacao, type Complexidade, type Exclusividade } from "@/lib/precificacao";
 import {
   adicionarLinhaCalculo,
   calcularMetaProduto,
   calcularPrecoProduto,
   custoDoItem,
   custoParaCalculo,
+  DICAS_OUTROS_GASTOS,
   faltaTempo,
   itensDoCalculoRapido,
   materiaisParaCalculo,
+  opcoesComplexidade,
   ROTULOS_TIPO,
+  TEXTOS_EXCLUSIVIDADE,
   type LinhaCalculo,
   type ProdutoParaPreco,
   type ResultadoPrecoProduto,
@@ -64,15 +61,14 @@ const TIPOS: OpcaoGrande<TipoProduto>[] = [
   },
 ];
 
-const opcoesComplexidade = (Object.keys(ROTULOS_COMPLEXIDADE) as Complexidade[]).map((n) => ({
-  valor: n,
-  rotulo: ROTULOS_COMPLEXIDADE[n],
-}));
+/* Complexidade: Simples, Média e Difícil. Aqui nada está gravado, então
+   não há "autor" para manter: opcoesComplexidade(null) nunca o inclui. */
+const OPCOES_COMPLEXIDADE: OpcaoGrande<Complexidade>[] = opcoesComplexidade(null);
 
-const opcoesExclusividade = (Object.keys(ROTULOS_EXCLUSIVIDADE) as Exclusividade[]).map((n) => ({
-  valor: n,
-  rotulo: ROTULOS_EXCLUSIVIDADE[n],
-}));
+/* Os 4 níveis de exclusividade, com rótulo e frase (lib/produtos.ts). */
+const OPCOES_EXCLUSIVIDADE: OpcaoGrande<Exclusividade>[] = (
+  Object.keys(TEXTOS_EXCLUSIVIDADE) as Exclusividade[]
+).map((valor) => ({ valor, ...TEXTOS_EXCLUSIVIDADE[valor] }));
 
 /** Cálculo rápido (Etapa 10): a conta de uma peça sem cadastrar. Nada é gravado. */
 export default function CalculoRapidoPage() {
@@ -258,30 +254,34 @@ export default function CalculoRapidoPage() {
                       : "Some o tempo da aula e o tempo para preparar. Ex.: 3 ou 1,5."
                   }
                 />
+              </div>
 
-                <SelectField
-                  id="calculo-complexidade"
-                  rotulo="Complexidade"
-                  valor={complexidade}
-                  /* A opção vazia do campo é ignorada: o motor precisa de um nível. */
-                  aoMudar={(v) => v && setComplexidade(v as Complexidade)}
-                  opcoes={opcoesComplexidade}
-                  textoVazio="Escolha a complexidade"
-                  dica="Trabalhos mais difíceis valem mais pela sua hora."
+              {/* Complexidade: Simples, Média e Difícil (sem "Peça de autor"). */}
+              <OpcoesGrandes
+                id="calculo-complexidade"
+                legenda="Complexidade"
+                dica="Trabalhos mais difíceis valem mais pela sua hora."
+                name="calculo-complexidade"
+                opcoes={OPCOES_COMPLEXIDADE}
+                valor={complexidade}
+                aoMudar={setComplexidade}
+                colunas={3}
+              />
+
+              {/* Exclusividade: só peça física (aula usa "regular"). */}
+              {fisico && (
+                <OpcoesGrandes
+                  id="calculo-exclusividade"
+                  legenda="Exclusividade"
+                  dica="Peças raras ou únicas podem ter um preço maior."
+                  name="calculo-exclusividade"
+                  opcoes={OPCOES_EXCLUSIVIDADE}
+                  valor={exclusividade}
+                  aoMudar={setExclusividade}
                 />
+              )}
 
-                {fisico && (
-                  <SelectField
-                    id="calculo-exclusividade"
-                    rotulo="Exclusividade"
-                    valor={exclusividade}
-                    aoMudar={(v) => v && setExclusividade(v as Exclusividade)}
-                    opcoes={opcoesExclusividade}
-                    textoVazio="Escolha a exclusividade"
-                    dica="Peças raras ou únicas podem ter um preço maior."
-                  />
-                )}
-
+              <div className="grid gap-6 md:grid-cols-2">
                 {fisico && (
                   <MoneyField
                     id="calculo-embalagem"
@@ -297,11 +297,7 @@ export default function CalculoRapidoPage() {
                   rotulo={fisico ? "Outros gastos da peça" : "Apostila ou material entregue"}
                   valor={extras}
                   aoMudar={setExtras}
-                  dica={
-                    fisico
-                      ? "Gastos que não estão na lista de materiais. Deixe vazio se não tiver."
-                      : "Quanto custa o que a aluna leva para casa. Deixe vazio se não tiver."
-                  }
+                  dica={fisico ? DICAS_OUTROS_GASTOS.pecaCalculoRapido : DICAS_OUTROS_GASTOS.aula}
                 />
               </div>
             </div>
