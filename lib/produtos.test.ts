@@ -26,6 +26,7 @@ import {
   metaDoAtelie,
   opcoesComplexidade,
   passoDoLucro,
+  percentualDoPreco,
   posicaoNaBarra,
   precoAbaixoDoMinimo,
   precoComLucro,
@@ -509,6 +510,85 @@ describe("barra de lucro: posicaoNaBarra, passoDoLucro, textoPercentual", () => 
     expect(() => posicaoNaBarra(percentual)).toThrow(RangeError);
     expect(() => passoDoLucro(percentual, "mais")).toThrow(RangeError);
     expect(() => textoPercentual(percentual)).toThrow(RangeError);
+  });
+});
+
+describe("percentualDoPreco (barra Escolha o seu lucro)", () => {
+  it.each([
+    [125, 0.15, 192.31, 20],
+    [125, 0.15, 227.27, 30],
+    [125, 0.15, 238.63, 32.6],
+    [125, 0.15, 100, -40],
+    [10, 0.15, 100, 75],
+  ])("custo %s, taxas %s, preço %s → %s%", (custo, taxas, preco, percentual) => {
+    expect(percentualDoPreco(custo, taxas, preco)).toBe(percentual);
+  });
+
+  it("nunca devolve -0", () => {
+    expect(Object.is(percentualDoPreco(85, 0.15, 100), 0)).toBe(true);
+  });
+
+  it.each([
+    [125, 0.15, 0],
+    [125, 0.15, NaN],
+    [-1, 0.15, 100],
+    [125, -0.1, 100],
+  ])("entrada inválida (custo %s, taxas %s, preço %s) → RangeError", (custo, taxas, preco) => {
+    expect(() => percentualDoPreco(custo, taxas, preco)).toThrow(RangeError);
+  });
+
+  /* Ida e volta: lucro inteiro → preço → percentual = o mesmo inteiro; os
+     botões andam 1 a partir dele (presos em 0–60). */
+  it.each([10, 17.3, 47, 125, 242, 257.05, 500, 980, 1000])(
+    "custo %s, taxas 15%: lucros 0 a 60 voltam iguais e os botões andam 1",
+    (custo) => {
+      for (let n = 0; n <= LUCRO_MAXIMO_BARRA; n++) {
+        const preco = precoComLucro(custo, 0.15, n / 100);
+        expect(preco).not.toBeNull();
+        const percentual = percentualDoPreco(custo, 0.15, preco as number);
+        expect(percentual).toBe(n);
+        expect(posicaoNaBarra(percentual)).toBe(n);
+        expect(passoDoLucro(percentual, "mais")).toBe(Math.min(LUCRO_MAXIMO_BARRA, n + 1));
+        expect(passoDoLucro(percentual, "menos")).toBe(Math.max(0, n - 1));
+      }
+    }
+  );
+
+  describe("os 4 cartões na barra (custo 125, taxas 15%, mínimo 20%, ideal 30%)", () => {
+    const precosCom = (fatorExclusividade: number) =>
+      calcularPrecos({
+        custoTotal: 125,
+        taxasVenda: 0.15,
+        margemMinima: 0.2,
+        margemIdeal: 0.3,
+        fatorMarca: 1,
+        fatorExclusividade,
+      });
+
+    it("Mínimo ≈ 20% e Justo ≈ 30%", () => {
+      const precos = precosCom(1);
+      expect(percentualDoPreco(125, 0.15, precos.minimo)).toBe(20);
+      expect(percentualDoPreco(125, 0.15, precos.justo)).toBe(30);
+    });
+
+    it.each([
+      [1, 30],
+      [1.05, 32.6],
+      [1.1, 35],
+      [1.25, 41],
+    ])("Sugerido com exclusividade ×%s → %s%", (fator, percentual) => {
+      expect(percentualDoPreco(125, 0.15, precosCom(fator).sugerido)).toBe(percentual);
+    });
+  });
+
+  it("pontas: 75% → menos dá 60; −3% → mais dá 0", () => {
+    expect(passoDoLucro(75, "menos")).toBe(60);
+    expect(passoDoLucro(-3, "mais")).toBe(0);
+  });
+
+  it("lucro impossível: taxas + lucro ≥ 100% → precoComLucro devolve null", () => {
+    expect(precoComLucro(125, 0.45, 0.55)).toBeNull();
+    expect(precoComLucro(125, 0.5, 0.6)).toBeNull();
   });
 });
 

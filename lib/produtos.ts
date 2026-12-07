@@ -424,7 +424,7 @@ export function linhasDoDinheiro(partes: DivisaoDoPreco, fisico: boolean): Linha
 }
 
 /**
- * Preço de uma peça com um lucro escolhido (barra "Arraste e veja"; reservada para a A2).
+ * Preço de uma peça com um lucro escolhido (barra "Escolha o seu lucro", no painel de preço).
  * Usa a mesma conta do preço justo do motor (calcularPrecos), sem marca e sem
  * exclusividade: custo ÷ (1 − taxas − lucro), em centavos.
  * Frações: 0,15 = 15%. Devolve null quando taxas + lucro chegam a 100% ou mais.
@@ -465,6 +465,17 @@ export function lucroDoPreco(custo: number, taxasVenda: number, preco: number): 
   }
 
   return 1 - taxasVenda - custo / preco;
+}
+
+/**
+ * Lucro de um preço em percentual, com 1 casa (32,6 = 32,6%), para a barra
+ * "Escolha o seu lucro". Mesma conta e mesmos erros (RangeError) de
+ * lucroDoPreco; pode ser negativo ou passar de 60.
+ */
+export function percentualDoPreco(custo: number, taxasVenda: number, preco: number): number {
+  const percentual = Math.round(lucroDoPreco(custo, taxasVenda, preco) * 1000) / 10;
+  /* "|| 0" evita o -0. */
+  return percentual || 0;
 }
 
 // ---------------------------------------------------------------------

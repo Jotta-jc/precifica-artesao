@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { MoneyField } from "@/components/forms/MoneyField";
 import { Aviso, AvisoAtelie, mensagemDoErroPreco } from "@/components/produtos/AvisosPreco";
+import { BarraDeLucro } from "@/components/produtos/BarraDeLucro";
 import { CustoDetalhado } from "@/components/produtos/CustoDetalhado";
 import { MetaDoMes } from "@/components/produtos/MetaDoMes";
 import { ParaOndeVaiODinheiro } from "@/components/produtos/ParaOndeVaiODinheiro";
@@ -21,7 +22,9 @@ import {
   escolhaInicialPreco,
   faltaTempo,
   fichaTemMaterialSemCusto,
+  percentualDoPreco,
   precoAbaixoDoMinimo,
+  precoComLucro,
   precoDaEscolha,
   TEXTOS_PRECO,
   type AtelieParaPreco,
@@ -87,6 +90,11 @@ export function PainelPreco({
   /* Erro ao tentar salvar ("erroPreco" já é o erro do motor). Em "Outro
      valor" aparece no campo; nas outras opções, abaixo do botão. */
   const [erroSalvar, setErroSalvar] = useState<string | null>(null);
+  /* Lucro (inteiro) escolhido na barra, com o custo daquele momento: se o
+     custo mudar, o valor guardado é ignorado e o percentual vem do preço. */
+  const [lucroBarra, setLucroBarra] = useState<{ lucro: number; custo: number } | null>(null);
+  /* O último lucro pedido na barra não é possível com essas taxas. */
+  const [lucroImpossivel, setLucroImpossivel] = useState(false);
 
   /* Meta + custos fixos = 0: o tempo não entra no preço e a meta não faz sentido. */
   const semMeta = resultado !== null && resultado.valorHora === 0;
@@ -150,6 +158,39 @@ export function PainelPreco({
     } catch {
       partes = null;
     }
+  }
+
+  /* Barra "Escolha o seu lucro": só com resultado do motor, sem semMeta e
+     com custo maior que zero. Tudo calculado na hora, sem useEffect. */
+  const custoTotal = resultado?.custo.custoTotal ?? 0;
+  const mostrarBarra = resultado !== null && !semMeta && custoTotal > 0;
+
+  let percentualMostrado: number | null = null;
+  if (mostrarBarra) {
+    if (opcao === "outro" && lucroBarra !== null && lucroBarra.custo === custoTotal) {
+      percentualMostrado = lucroBarra.lucro;
+    } else if (precoEscolhido !== null && precoEscolhido > 0) {
+      try {
+        percentualMostrado = percentualDoPreco(custoTotal, atelie.taxas_venda, precoEscolhido);
+      } catch {
+        percentualMostrado = null;
+      }
+    }
+  }
+
+  /** Barra ou botões: o preço com esse lucro vai para "Outro valor". */
+  function aoMudarLucro(lucro: number) {
+    const preco = precoComLucro(custoTotal, atelie.taxas_venda, lucro / 100);
+    if (preco === null) {
+      /* Lucro impossível: só o aviso; nada mais muda. */
+      setLucroImpossivel(true);
+      return;
+    }
+    setLucroBarra({ lucro, custo: custoTotal });
+    setOpcao("outro");
+    setValorOutro(preco);
+    setErroSalvar(null);
+    setLucroImpossivel(false);
   }
 
   return (
@@ -222,6 +263,8 @@ export function PainelPreco({
                         onChange={() => {
                           setOpcao(valor);
                           setErroSalvar(null);
+                          setLucroBarra(null);
+                          setLucroImpossivel(false);
                         }}
                         className="mt-1 h-6 w-6 shrink-0 accent-destaque focus:outline-none"
                       />
@@ -251,8 +294,23 @@ export function PainelPreco({
                 aoMudar={(v) => {
                   setValorOutro(v);
                   setErroSalvar(null);
+                  setLucroBarra(null);
+                  setLucroImpossivel(false);
                 }}
                 erro={erroSalvar ?? undefined}
+              />
+            )}
+
+            {mostrarBarra && (
+              <BarraDeLucro
+                percentual={percentualMostrado}
+                lucroMinimo={atelie.margem_minima * 100}
+                lucroIdeal={atelie.margem_ideal * 100}
+                preco={precoEscolhido}
+                lucroEmReais={partes?.lucro ?? null}
+                fisico={fisico}
+                impossivel={lucroImpossivel}
+                aoMudar={aoMudarLucro}
               />
             )}
 
