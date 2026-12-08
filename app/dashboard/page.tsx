@@ -50,6 +50,18 @@ export default function InicioPage() {
     <div className="mx-auto max-w-5xl px-4 py-6 md:px-8 md:py-10">
       <CabecalhoPagina titulo="Início" subtitulo="Um resumo do seu ateliê." />
 
+      {/* Para quem está começando: só depois de carregar, com 0 produtos ativos. */}
+      {estado === "pronto" && totalProdutos === 0 && (
+        <Cartao titulo="Primeira vez aqui?" className="mb-6">
+          <p className="mb-4 text-lg text-texto">
+            Veja o passo a passo para calcular o preço das suas peças.
+          </p>
+          <LinkBotao href="/como-usar" icone="ajuda">
+            Ver como usar
+          </LinkBotao>
+        </Cartao>
+      )}
+
       {/* Busca própria: se falhar, não afeta os cartões abaixo. */}
       <LembreteTermometro />
 

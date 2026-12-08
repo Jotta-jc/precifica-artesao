@@ -25,6 +25,7 @@ const grupos: GrupoMenu[] = [
   {
     itens: [
       { rotulo: "Início", href: "/dashboard", icone: "inicio" },
+      { rotulo: "Como usar", href: "/como-usar", icone: "ajuda" },
     ],
   },
   {

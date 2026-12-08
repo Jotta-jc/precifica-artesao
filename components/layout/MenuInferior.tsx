@@ -34,6 +34,7 @@ const itensMais: {
   /** Páginas dentro do href que NÃO deixam o item ativo (têm item próprio). */
   exceto?: string[];
 }[] = [
+  { rotulo: "Como usar", href: "/como-usar", icone: "ajuda" },
   { rotulo: "Estoque", href: "/estoque", icone: "compra" },
   { rotulo: "Cálculo rápido", href: "/calculadora-rapida", icone: "calculadora" },
   { rotulo: "Clientes", href: "/clientes", icone: "conversa" },
@@ -96,7 +97,9 @@ export function MenuInferior() {
   const router = useRouter();
   const painelRef = useRef<HTMLDialogElement>(null);
 
-  const maisAtivo = estaAtivo(pathname, "/empresa");
+  /* "Mais" acende nas páginas que só existem no painel (Dados do ateliê,
+     Vitrine e Como usar). */
+  const maisAtivo = estaAtivo(pathname, "/empresa") || estaAtivo(pathname, "/como-usar");
 
   function abrirPainel() {
     painelRef.current?.showModal();

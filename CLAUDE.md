@@ -105,7 +105,9 @@ types/        tipos; vários arquivos ainda vazios
 middleware.ts proteção de rotas
 ```
 
-Rotas: `/`, `/login`, `/auth/callback`, `/dashboard`, `/empresa`, `/clientes`, `/clientes/[id]`, `/clientes/[id]/editar`, `/pedidos`, `/pedidos/[id]`, `/produtos`, `/produtos/[id]`, `/materiais`, `/estoque`, `/calculadora-rapida`, `/empresa/termometro`, `/empresa/vitrine`, `/v/[endereco]` (pública), `/privacidade` (pública).
+Rotas: `/`, `/login`, `/auth/callback`, `/dashboard`, `/empresa`, `/clientes`, `/clientes/[id]`, `/clientes/[id]/editar`, `/pedidos`, `/pedidos/[id]`, `/produtos`, `/produtos/[id]`, `/materiais`, `/estoque`, `/calculadora-rapida`, `/empresa/termometro`, `/empresa/vitrine`, `/como-usar`, `/v/[endereco]` (pública), `/privacidade` (pública).
+
+Como usar (Etapas C1 e C2): `/como-usar` é componente de servidor, protegido pelo login e com menu, só de leitura: índice ("Seções do guia") e 10 seções na ordem da jornada (Dados do ateliê, Termômetro, Materiais, Estoque, Produto, Ficha técnica, Preço, Foto e vitrine do produto, Vitrine, Cálculo rápido), cada uma com "Para que serve", passos numerados e, quando há tela própria, o botão "Ir para …"; no fim, o aviso de que Pedidos e Clientes estão sendo refeitos. Os textos ficam em `lib/comoUsar.ts` (`SECOES_COMO_USAR`, `AVISO_PEDIDOS`), usando as constantes das telas onde existem (`ROTULOS_TIPO`, `ROTULOS_COMPLEXIDADE`, `ROTULOS_EXCLUSIVIDADE`, `TEXTOS_PRECO`). **Mudou um rótulo de tela citado no guia → atualize `lib/comoUsar.ts`** (o teste confere as rotas e `TEXTOS_PRECO`; o resto só a revisão pega). No Início, o cartão "Primeira vez aqui?" ("Veja o passo a passo para calcular o preço das suas peças." e o botão "Ver como usar") aparece logo abaixo do título só quando a contagem de produtos ativos já carregou e é 0.
 
 Política de privacidade: `/privacidade` é componente de servidor, público e sem menu (`AppShell`). O middleware libera só o caminho exato (`pathname === "/privacidade"`), antes do `getUser`. O login e o rodapé da vitrine levam até ela. **A política descreve o que o sistema faz; qualquer mudança em dados coletados, fornecedores, vitrine ou fotos exige atualizar `app/privacidade/page.tsx` e a data. Não prometer o que o sistema não faz (ex.: guarda de registros de acesso por 6 meses ainda não existe).**
 
@@ -289,7 +291,7 @@ Custo da peça = materiais (ficha técnica × custo_por_unidade) + tempo (horas 
 - Fonte: Nunito Sans (escolhida em 15/11/2026: zero sem traço, que não se confunde com o 8; negrito firme). Texto base 18px. Variável CSS --font-principal.
 - Cores: fundo `#F6F4EF`; cartões brancos com borda `#DCD8CF`; texto `#1F2421`; texto secundário `#4E5651`; destaque verde-musgo `#2F5D50` (hover `#1F4238`, fundo suave `#E3EEE9`); aviso âmbar com fundo `#FDF1DC` e texto `#6B4100`; exclusão em vermelho escuro com bom contraste.
 - Ícones de linha (SVG) sempre acompanhados de texto. Não usar emojis como ícones.
-- Menu: no computador, lateral CLARA com o nome do sistema e do ateliê, ícone + texto e item ativo em verde suave; no celular, barra fixa embaixo com Início, Materiais, Produtos, Vendas e o botão "Mais" (Estoque, Cálculo rápido, Clientes, Vitrine, Dados do ateliê). "Vitrine" (`/empresa/vitrine`) fica no grupo Vendas da lateral e no "Mais" (a barra continua com 4 itens + Mais). Item ativo: o próprio endereço ou uma página dentro dele, menos as de `exceto` ("Dados do ateliê" tem `exceto: ["/empresa/vitrine"]`, para não acender junto com "Vitrine"). Sem fundo preto.
+- Menu: no computador, lateral CLARA com o nome do sistema e do ateliê, ícone + texto e item ativo em verde suave (primeiro grupo: Início e "Como usar", ícone `ajuda`); no celular, barra fixa embaixo com Início, Materiais, Produtos, Vendas e o botão "Mais" (Como usar, Estoque, Cálculo rápido, Clientes, Vitrine, Dados do ateliê). O botão "Mais" acende em `/empresa` (e páginas dentro) e em `/como-usar`. "Vitrine" (`/empresa/vitrine`) fica no grupo Vendas da lateral e no "Mais" (a barra continua com 4 itens + Mais). Item ativo: o próprio endereço ou uma página dentro dele, menos as de `exceto` ("Dados do ateliê" tem `exceto: ["/empresa/vitrine"]`, para não acender junto com "Vitrine"). Sem fundo preto.
 - Linguagem do dia a dia: "Início" (não "Dashboard"), "Meu lucro", "Preço sugerido". Sem "Score", "Performance" ou "Premium".
 
 ---
@@ -304,8 +306,8 @@ O plano completo (Roadmap) é mantido pelo arquiteto. Resumo das fases:
 4. Jornada 1 — Materiais (compras, estoque, unidades de compra × uso) ✅
 5. Jornada 2 — Produtos (categorias de produto, ficha técnica, preço único) ✅
 6. **Jornada 3 — Vitrine pública, pedidos e clientes** ← fase atual: Vitrine concluída (V0–V7)
-   - No ar: Etapa V + A2a + A2b (commit fa2b947). Commits locais sem push: A2c, A2c2, A2d, A2e e A2f.
-   - Próximo: Etapa C (página "Como usar") → `npm run build` + push de tudo (sem migration) → conferir o site → liberar o acesso para a esposa (teste de autonomia).
+   - No ar: Etapa V + A2a + A2b (commit fa2b947). Commits locais sem push: A2c, A2c2, A2d, A2e, A2f, C1 (página Como usar) e C2 (menus, Início e este arquivo).
+   - Próximo: `npm run build` + push de tudo (sem migration) → conferir o site → liberar o acesso para a esposa (teste de autonomia).
    - Depois: B (listas de despesas e taxas), D (Início motivacional), Pedidos novos.
 7. Início com os números do negócio
 8. Pronto para vender (login por e-mail, LGPD, domínio, publicação, cobrança)
