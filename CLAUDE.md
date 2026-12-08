@@ -76,7 +76,7 @@ Repositório: `github.com/Jotta-jc/precifica-artesao`, branch `main`.
 | eslint | 9.39.4 |
 | vitest | 4.1.12 (testes das funções puras de `lib/`) |
 
-- **Testes:** Vitest 4 instalado; rode `npm test` (371 testes em 21/11/2026).
+- **Testes:** Vitest 4 instalado; rode `npm test` (569 testes em 07/12/2026).
 - **Não instalados:** Zod, TanStack Table, React Hook Form e outras bibliotecas de testes além do Vitest. Se precisar, avise; não instale. O Zod aparece em node_modules apenas como peça interna do ESLint; não é dependência do projeto e não deve ser importado sem autorização.
 - Scripts: `npm run dev`, `npm run build`, `npm run start`, `npm run lint`, `npm test`.
 - Use `npm run build` para validar tipos e compilação ao final de cada tarefa.
@@ -93,7 +93,10 @@ Repositório: `github.com/Jotta-jc/precifica-artesao`, branch `main`.
 ```text
 app/          páginas e rotas (App Router)
 components/   componentes
-  crud/ forms/ ui/   em grande parte ARQUIVOS VAZIOS (reservados para o futuro kit visual)
+  forms/      campos do kit: CampoNumerico (base de MoneyField e QuantityField), TextField,
+              TextAreaField, SelectField, CheckboxField, OpcoesGrandes e partesCampo (rótulo, dica, erro)
+  ui/         kit visual em uso (Button, Cartao, Badge, Icone, Avisos, ConfirmDialog, Loading etc.)
+  crud/       4 ARQUIVOS VAZIOS (CrudModal, CrudPage, CrudTable, CrudToolbar), sem uso
   produtos/   componentes de produto em uso (FormularioProduto, FichaTecnica, PainelPreco)
   fotos/      CartaoFoto (foto do produto e logo do ateliê)
 lib/supabase/ client.ts (navegador), server.ts (servidor) e publico.ts (cliente público sem sessão, só para a vitrine)
@@ -108,13 +111,21 @@ Política de privacidade: `/privacidade` é componente de servidor, público e s
 
 Vitrine (Jornada 3, V3b): `/empresa/vitrine` edita endereço, WhatsApp, Instagram e "sobre", publica ou tira do ar (aberta pelo menu "Vitrine"; o cartão "Sua vitrine" de Dados do ateliê saiu na Etapa A1). Rota privada. Com a vitrine SALVA publicada, a tela mostra "Ver minha vitrine" (nova aba, endereço salvo).
 
-Dados do ateliê (Etapa A1): `/empresa`, nesta ordem: "Logo do ateliê" (`CartaoFoto`, no topo e FORA do `<form>`) → formulário com "Seu ateliê" → "Sua mão de obra" (Etapa V: no modo "nivel", padrão, escolha do nível de 1 a 20 num `SelectField` "Nível N — R$ X por hora (faixa)", link "Responder o termômetro", despesas fixas, dias e horas, e a conta ao vivo "R$ nível + despesas ÷ horas"; o botão "Quero calcular eu mesma o valor da minha mão de obra" passa ao modo "manual", com a meta e a conta "(meta + despesas) ÷ horas", e "Voltar a usar o nível" volta; a meta só aparece e só é obrigatória no manual) → "Taxas de cada venda" → "Seu lucro" (lucro mínimo e ideal; "Usar valores sugeridos" preenche só os dois lucros, 20 e 30) → barra de salvar. O cartão "Sua marca" não existe mais (Etapa V). Sem quadro de exemplo de preço (o cartão "Para onde vai o dinheiro de cada venda" saiu no ajuste final da A1). Salvamento, retrato e "Sair sem salvar?" não mudaram. **Reservados para a Etapa A2 (página do produto, com os dados reais da peça); hoje nenhuma tela os usa:** `components/produtos/BarraDeLucro.tsx` e `components/produtos/ParaOndeVaiODinheiro.tsx`. Barra de lucro (`BarraDeLucro`, "Arraste e veja: lucro x preço"): só simula, não salva e não deve entrar em retrato nem em "Sair sem salvar?"; range de 0 a 60%, de 1 em 1, que começa no lucro mínimo digitado (vazio = 20) e o acompanha até a pessoa mexer; botões "− 1%" e "+ 1%"; marcas "Mínimo" e "Ideal"; mostra lucro, preço da peça e lucro em reais, pela `precoComLucro(custo, taxas, lucro)` (`lib/produtos.ts`, com testes: a mesma conta do preço justo, via `calcularPrecos`; `null` quando taxas + lucro ≥ 100%, e aí a tela diz "Esse lucro não é possível com essas taxas."). `divisaoDoPreco` (`lib/produtos.ts`, com testes) reparte um preço em material, embalagem, extras, salário e despesas fixas (o valor do tempo dividido na proporção salário por hora : despesas por hora; salário por hora = valor do nível, ou meta ÷ horas no modo manual), adicional de complexidade, taxas e lucro (pode ser negativo); não muda nenhuma fórmula do motor. `components/produtos/ParaOndeVaiODinheiro.tsx` (sem `"use client"`) desenha essas partes em lista e barra. **Na tela é "lucro"; no código e no banco continua "margem"** (`margem_minima`, `margem_ideal`, `margemMinima`, `MARGEM_INVALIDA`).
+Dados do ateliê (Etapa A1): `/empresa`, nesta ordem: "Logo do ateliê" (`CartaoFoto`, no topo e FORA do `<form>`) → formulário com "Seu ateliê" → "Sua mão de obra" (Etapa V: no modo "nivel", padrão, escolha do nível de 1 a 20 num `SelectField` "Nível N — R$ X por hora (faixa)", link "Responder o termômetro", despesas fixas, dias e horas, e a conta ao vivo "R$ nível + despesas ÷ horas"; o botão "Quero calcular eu mesma o valor da minha mão de obra" passa ao modo "manual", com a meta e a conta "(meta + despesas) ÷ horas", e "Voltar a usar o nível" volta; a meta só aparece e só é obrigatória no manual) → "Taxas de cada venda" → "Seu lucro" (lucro mínimo e ideal; "Usar valores sugeridos" preenche só os dois lucros, 20 e 30) → barra de salvar. O cartão "Sua marca" não existe mais (Etapa V). Sem quadro de exemplo de preço (o cartão "Para onde vai o dinheiro de cada venda" saiu no ajuste final da A1). Salvamento, retrato e "Sair sem salvar?" não mudaram. A barra de lucro e o quadro "Para onde vai o dinheiro" ficam no painel de preço do produto (Etapa A2, abaixo). **Na tela é "lucro"; no código e no banco continua "margem"** (`margem_minima`, `margem_ideal`, `margemMinima`, `MARGEM_INVALIDA`).
+
+Painel de preço do produto (Etapa A2, `components/produtos/PainelPreco.tsx`, em `/produtos/[id]`), nesta ordem: os 4 cartões (Mínimo, Justo, Sugerido, Outro valor) → campo "Outro valor" → barra "Escolha o seu lucro" → aviso de abaixo do mínimo → "Salvar preço" → quadro "Para onde vai o dinheiro desta venda" → meta do mês. **Só "Salvar preço" grava**; a barra e o quadro não salvam nada e não têm retrato nem "Sair sem salvar?".
+- Barra (`components/produtos/BarraDeLucro.tsx`, A2e): controlada pelo painel, sem estado próprio. Range de 0 a 60% (`LUCRO_MAXIMO_BARRA`), de 1 em 1, botões "− 1%" e "+ 1%", setas do teclado pela `passoDoLucro`, marcas "Mínimo" e "Ideal". Mexer marca "Outro valor" com o preço `precoComLucro(custo, taxas, lucro)`; se taxas + lucro ≥ 100% (`null`), só aparece "Esse lucro não é possível com essas taxas." e nada muda. Escolher um cartão ou digitar no "Outro valor" move a barra: o percentual vem de `percentualDoPreco` (1 casa, via `lucroDoPreco`), o polegar de `posicaoNaBarra` (presa em 0–60) e o texto de `textoPercentual` (o valor real, mesmo negativo ou acima de 60). O lucro escolhido na barra fica guardado com o custo daquele momento e só vale com o mesmo custo. Sem preço, o polegar fica no lucro ideal. A barra some sem meta, com erro do motor ou com custo 0. O lucro em R$ da barra é o mesmo do quadro (`divisaoDoPreco`). Textos de aula: "nesta aula", "Preço da aula".
+- Quadro (`components/produtos/ParaOndeVaiODinheiro.tsx`, sem `"use client"`, A2d): acompanha o preço escolhido. `divisaoDoPreco` (`lib/produtos.ts`, com testes) reparte o preço em material, embalagem, extras, salário e despesas fixas (o valor do tempo dividido na proporção salário por hora : despesas por hora; salário por hora = valor do nível, ou meta ÷ horas no modo manual), adicional de complexidade, taxas e lucro (pode ser negativo); não muda nenhuma fórmula do motor. `linhasDoDinheiro` escolhe as linhas (aula sem Material e sem Embalagem; os extras da aula são a apostila). Com lucro negativo: linha "Prejuízo" e "Com esse preço você paga para vender." O quadro some sem preço (Outro valor vazio), com erro ou sem meta.
+
+Cartões grandes (`components/forms/OpcoesGrandes.tsx`, A2a): grupo de opções em cartões, com `valor` que pode ser `null`, prop `erro` e `colunas` 2 ou 3. Usado em Tipo, Complexidade e Exclusividade do formulário de produto (`FormularioProduto`) e do Cálculo rápido (e também no termômetro e no cartão "Na vitrine"). Textos em `TEXTOS_COMPLEXIDADE` e `TEXTOS_EXCLUSIVIDADE`; dicas de "Outros gastos" em `DICAS_OUTROS_GASTOS` (`lib/produtos.ts`).
+
+"Peça de autor" (decisão Y1): saiu das opções (`opcoesComplexidade`). Produto já gravado como `autor` mostra um 4º cartão marcado ("Opção antiga (+50%). Você pode manter ou escolher outra."). O Cálculo rápido nunca o mostra. O banco, a validação e o motor continuam aceitando `autor` (+50%).
 
 Vitrine pública (V5): `/v/[endereco]` é componente de servidor, `force-dynamic`, noindex, sem menu (`AppShell`) e com `not-found.tsx` próprio (inexistente e fora do ar dão a mesma tela). Lê pela `services/vitrinePublica.server.ts` (só servidor; `cache` do React só na mesma montagem) com `lib/supabase/publico.ts`: cliente sem cookies, sempre `anon`, SÓ para a vitrine pública. O número do WhatsApp não aparece em texto, só no link do botão (O12). Visual V6d: cabeçalho em cartão com logo redondo, nome, "Sobre" e os botões de contato (W4: centralizado e compacto no celular e no tablet; a partir de `lg`, faixa horizontal com logo à esquerda, nome e "Sobre" no meio e a frase do WhatsApp com os botões empilhados à direita); cartões de produto com foto quadrada ou a inicial (`inicialDoNome`) quando não há foto; 1, 2 ou 3 colunas (celular, `sm`, `lg`); rodapé "Vitrine feita com `NOME_SISTEMA`"; `<img>` comum (Q9). O middleware deixa `/v/` (com barra) passar antes do `getUser`; `/v` e `/vitrine` continuam exigindo login.
 
 Termômetro da marca (Etapa 11; Etapa V): `/empresa/termometro` (aberto por "Responder o termômetro" em "Sua mão de obra" e pelo lembrete do Início) começa com "Você está começando a vender agora?". Sim → nível 1, as 5 perguntas somem e a resposta é gravada com `iniciando = true` e as respostas vazias (`salvarTermometroIniciando`). Não → as 5 perguntas do mês atual (`salvarTermometro`). O "Resultado" mostra "O valor da sua hora é R$ X" (pela mesma conta do produto: nível + despesas ÷ horas; se faltar hora, só o valor do nível), "R$ A do seu nível + R$ B das suas despesas fixas." e "Nível N de 20 · faixa". Regra V14 (substitui K12 e K13): com o nível sugerido diferente do atual, "Hoje você usa o nível M (R$ Y por hora)." e os botões "Salvar e mudar meu nível para N (R$ X por hora)" e "Só salvar as respostas"; igual, "É o mesmo nível que você já usa." e "Salvar respostas"; incompleto, só "Salvar respostas". "Salvar e mudar" grava as respostas e depois o nível (`salvarNivelHora`); se as respostas falharem, o nível não é tentado. No modo manual, um aviso diz que o nível fica guardado e a mensagem de sucesso diz que os preços não mudam. "Meses anteriores": "<mês> — nível N (faixa)" ou "<mês> — Começando a vender — nível 1".
 
-Cálculo rápido (Etapa 10): `/calculadora-rapida` faz a conta de uma peça ou aula sem cadastrar, com o motor único e os materiais do cadastro; nada é salvo. Telas antigas desligadas na Etapa 8 (o endereço só redireciona): `/calculadora` → `/produtos`; `/configuracoes` → `/empresa`.
+Cálculo rápido (Etapa 10): `/calculadora-rapida` faz a conta de uma peça ou aula sem cadastrar, com o motor único e os materiais do cadastro; nada é salvo. Campo "Materiais sem cadastro (valor total)" (Y9), só para peça física: o valor soma ao custo como mais um item e não grava nada. Telas antigas desligadas na Etapa 8 (o endereço só redireciona): `/calculadora` → `/produtos`; `/configuracoes` → `/empresa`.
 
 Fatos importantes:
 
@@ -123,7 +134,7 @@ Fatos importantes:
 - Ícones do AteliX: `app/icon.png` (512x512, aba do navegador) e `app/apple-icon.png` (180x180, celular). O Next os reconhece pelo nome exato; o `favicon.ico` padrão foi removido. O middleware libera só os caminhos exatos `/icon.png` e `/apple-icon.png`, antes do `getUser` (sem isso, quem não está logado seria mandado para `/login` em vez de receber a imagem).
 - A página `/` só redireciona para `/dashboard` (quem não está logado vai antes para `/login` pelo middleware).
 - Os componentes de produto ficam em `components/produtos/` (a pasta antiga `components/products/` foi removida na Etapa 8).
-- Há cerca de 80 `console.*` de diagnóstico e, em 21/11/2026, 13 problemas de lint (10 erros e 3 avisos). Não corrija fora do escopo do prompt.
+- Há cerca de 80 `console.*` de diagnóstico e, em 07/12/2026, os mesmos 13 problemas de lint de antes (10 erros e 3 avisos, em login, pedidos e middleware). Não corrija fora do escopo do prompt.
 
 ---
 
@@ -204,9 +215,8 @@ As telas de clientes, produtos e materiais tratam o código `23503` com mensagem
   - `montar_banco_dev.sql` monta o banco vazio: baseline + migrations, numa transação só, com uma trava que cancela tudo se `public.products` já existir. Cada migration nova é acrescentada a ele.
   - `comparar_estrutura.sql` é uma consulta só de leitura, com uma linha por grupo (quantidade + md5), rodada nos dois projetos para confirmar que a estrutura é igual.
   - `detalhar_estrutura.sql` lista, item por item, os grupos que deram diferentes (para baixar em CSV nos dois projetos).
-- **Migrations PENDENTES na produção** (nesta ordem):
-  1. `20261129120000_permissoes_sequencias_e_padroes.sql` (aplicada no dev em 29/11; vai com a Etapa V).
-  2. `20261130120000_etapa_v_nivel_hora.sql`: Etapa V (nível do valor da hora); aplicada só no dev em 30/11; vai junto com a publicação da Etapa V; ATENÇÃO: exige o código novo do termômetro (`nivel_sugerido` vira número).
+- O projeto de desenvolvimento (atelix-dev) fica numa organização Free do Supabase e **pausa quando fica parado**. Se o `npm run dev` mostrar "fetch failed" no login, conferir no painel do Supabase se o projeto está pausado e restaurá-lo.
+- **Hoje não há migration pendente na produção.** As últimas, `20261129120000_permissoes_sequencias_e_padroes.sql` e `20261130120000_etapa_v_nivel_hora.sql` (Etapa V), foram aplicadas na produção em 30/11/2026. A regra continua: toda migration nova roda primeiro no atelix-dev.
 
 ---
 
@@ -239,7 +249,7 @@ Custo da peça = materiais (ficha técnica × custo_por_unidade) + tempo (horas 
   - modo "manual": (quanto quero ganhar no mês + despesas fixas do mês) ÷ horas do mês (a fórmula anterior).
   - Nos dois: horas ≤ 0 → `HORAS_INVALIDAS`; valores negativos → `VALOR_NEGATIVO`.
 - Tabela dos níveis (`lib/nivelHora.ts`, com testes): parte de `SALARIO_MINIMO_HORA` = 7,37 (salário mínimo 2026, R$ 1.621 ÷ 220 h) e sobe 14,5% por nível, arredondando só o resultado (nível 1 R$ 7,37 … nível 10 R$ 24,93 … nível 20 R$ 96,55). **AVISO: trocar `SALARIO_MINIMO_HORA` todo ano muda o valor da hora de todas as contas no modo nível; avisar as usuárias antes.**
-- Complexidade (sobre o valor do tempo): Simples +0%, Média +15%, Difícil +30%, Peça de autor +50%.
+- Complexidade (sobre o valor do tempo): Simples +0%, Média +15%, Difícil +30%, Peça de autor +50% (só para produtos antigos; saiu das opções na A2, decisão Y1).
 - Preço mínimo = custo ÷ (1 − taxas de venda − margem mínima). Sem exclusividade.
 - Preço justo = custo ÷ (1 − taxas de venda − margem ideal). Sem exclusividade.
 - Preço sugerido = preço justo × fator de exclusividade. O fator da marca saiu do preço na Etapa V: `calcularPrecos` ainda recebe `fatorMarca`, sempre 1.
@@ -293,7 +303,10 @@ O plano completo (Roadmap) é mantido pelo arquiteto. Resumo das fases:
 3. Kit visual e menu novo ✅
 4. Jornada 1 — Materiais (compras, estoque, unidades de compra × uso) ✅
 5. Jornada 2 — Produtos (categorias de produto, ficha técnica, preço único) ✅
-6. **Jornada 3 — Vitrine pública, pedidos e clientes** ← fase atual: Vitrine concluída (V0–V7); próximo: push, teste com alunas, Pedidos
+6. **Jornada 3 — Vitrine pública, pedidos e clientes** ← fase atual: Vitrine concluída (V0–V7)
+   - No ar: Etapa V + A2a + A2b (commit fa2b947). Commits locais sem push: A2c, A2c2, A2d, A2e e A2f.
+   - Próximo: Etapa C (página "Como usar") → `npm run build` + push de tudo (sem migration) → conferir o site → liberar o acesso para a esposa (teste de autonomia).
+   - Depois: B (listas de despesas e taxas), D (Início motivacional), Pedidos novos.
 7. Início com os números do negócio
 8. Pronto para vender (login por e-mail, LGPD, domínio, publicação, cobrança)
 9. IA (opcional)
